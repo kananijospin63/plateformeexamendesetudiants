@@ -69,7 +69,10 @@ function validate(values) {
 export default function StudentProfile() {
   const { user } = useAuth();
   const attempt = getAttemptForUser(user.id);
-  const locked = Boolean(attempt);
+  /* Après une réinitialisation, le dossier redevient saisissable même si une
+     copie existe déjà : on ne verrouille que si le dossier est complet. */
+  const [resetDone, setResetDone] = useState(false);
+  const locked = Boolean(attempt) && !resetDone;
 
   const [values, setValues] = useState(() => ({ ...EMPTY_PROFILE, ...(getProfile(user.id) || {}) }));
   const [errors, setErrors] = useState({});
@@ -103,13 +106,16 @@ export default function StudentProfile() {
 
   const handleReset = () => {
     const message = locked
-      ? 'Votre épreuve a déjà été ouverte. Effacer le dossier ne lavera pas la copie : contactez l’administration pour corriger une information erronée.'
+      ? 'Votre épreuve a déjà été ouverte. Effacer le dossier ne lavera pas la copie : vous pourrez saisir de nouvelles informations, mais la copie reste inchangée.'
       : 'Effacer les six informations du dossier ? Vous pourrez les saisir à nouveau.';
     if (!window.confirm(message)) return;
     resetProfile(user.id);
     setValues({ ...EMPTY_PROFILE });
     setErrors({});
     setSaved(false);
+    /* Le dossier redevient éditable : la saisie de nouvelles informations est
+       autorisée, la copie et la note de l'épreuve restent inchangées. */
+    setResetDone(true);
   };
 
   return (
@@ -153,8 +159,9 @@ export default function StudentProfile() {
             <div className="mt-6 space-y-4">
               <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-4 py-3 text-xs leading-relaxed text-primary/60">
                 <Lock size={14} className="mt-0.5 shrink-0 text-primary/40" />
-                Votre épreuve a déjà été ouverte : le dossier n’est plus modifiable. Contactez
-                l’administration pour toute correction.
+                Votre épreuve a déjà été ouverte : le dossier n’est plus modifiable. Vous pouvez
+                toutefois l’effacer ci-dessous pour saisir de nouvelles informations — la copie et
+                la note resteront inchangées.
               </p>
               <dl className="grid gap-4 sm:grid-cols-2">
                 {PROFILE_FIELDS.map(({ key, label }) => (
