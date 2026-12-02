@@ -36,6 +36,7 @@ export default function Exam() {
 
   const [attempt, setAttempt] = useState(() => getAttemptForUser(user.id));
   const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const inProgress = attempt?.status === 'in_progress';
@@ -63,9 +64,9 @@ export default function Exam() {
   const answeredCount = Object.keys(answers).length;
 
   const submit = useCallback(
-    (autoSubmitted) => {
+    async (autoSubmitted) => {
       if (!attempt) return;
-      submitAttempt(attempt.id, { autoSubmitted });
+      await submitAttempt(attempt.id, { autoSubmitted });
       navigate('/etudiant/releve', { replace: true, state: { autoSubmitted } });
     },
     [attempt, navigate],
@@ -78,15 +79,24 @@ export default function Exam() {
     }
   }, [inProgress, remainingMs, submit]);
 
-  const begin = () => {
-    const created = startAttempt(user.id);
-    setAttempt(created);
-    setNow(Date.now());
+  const begin = async () => {
+    setBusy(true);
+    try {
+      const created = await startAttempt();
+      setAttempt(created);
+      setNow(Date.now());
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const select = (questionId, option) => {
-    const updated = saveAnswer(attempt.id, questionId, option);
-    if (updated) setAttempt(updated);
+  const select = async (questionId, option) => {
+    /* Optimiste : l'interface réagit immédiatement, le serveur confirme ensuite. */
+    setAttempt((prev) =>
+      prev ? { ...prev, answers: { ...prev.answers, [questionId]: option } } : prev,
+    );
+    const updated = await saveAnswer(attempt.id, questionId, option);
+    if (updated) setAttempt((prev) => ({ ...prev, ...updated }));
   };
 
   /* Une question doit être répondue avant de passer à la suivante (ou de terminer). */
@@ -173,9 +183,10 @@ export default function Exam() {
             <button
               type="button"
               onClick={begin}
-              className="inline-flex items-center gap-2 rounded-lg bg-gold px-6 py-3 text-sm font-semibold text-primary transition-colors hover:bg-amber-400"
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-gold px-6 py-3 text-sm font-semibold text-primary transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Timer size={17} /> Démarrer l’épreuve
+              <Timer size={17} /> {busy ? 'Démarrage…' : 'Démarrer l’épreuve'}
             </button>
             <Link
               to="/etudiant"
@@ -246,9 +257,7 @@ export default function Exam() {
             </span>
             <button
               type="button"
-              onClick={() => {
-                if (!goTo(index)) setConfirmOpen(true);
-              }}
+              onClick={() => setConfirmOpen(true)}
               className="inline-flex items-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-amber-400"
             >
               <Send size={15} /> Terminer
@@ -324,9 +333,7 @@ export default function Exam() {
             {isLast ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (!goTo(index)) setConfirmOpen(true);
-                }}
+                onClick={() => setConfirmOpen(true)}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
               >
                 Terminer l’épreuve <Send size={15} />

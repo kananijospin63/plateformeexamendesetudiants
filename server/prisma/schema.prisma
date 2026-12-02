@@ -1,0 +1,103 @@
+// Schéma de la base Neon (PostgreSQL) pour la plateforme d'examen.
+// Les noms de modèles restent explicites ; le format renvoyé par l'API est
+// normalisé dans src/serializers.js pour coller exactement au front.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  student
+  admin
+}
+
+enum AttemptStatus {
+  in_progress
+  submitted
+}
+
+model User {
+  id        String   @id
+  username  String   @unique
+  name      String
+  email     String?  @unique
+  password  String // hash bcrypt
+  role      Role     @default(student)
+  createdAt DateTime @default(now())
+
+  profile  Profile?
+  attempts Attempt[]
+}
+
+/// Dossier d'inscription saisi par l'étudiant avant l'épreuve.
+model Profile {
+  userId      String   @id
+  nom         String   @default("")
+  postNom     String   @default("")
+  prenom      String   @default("")
+  email       String   @default("")
+  universite  String   @default("")
+  departement String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Attempt {
+  id            String        @id
+  examId        String
+  userId        String
+  status        AttemptStatus @default(in_progress)
+  startedAt     BigInt // millisecondes epoch (identique au front)
+  submittedAt   BigInt?
+  answers       Json          @default("{}")
+  autoSubmitted Boolean       @default(false)
+  correct       Int?
+  score         Float?
+  timeUsedSec   Int?
+  published     Boolean       @default(false)
+  publishedAt   BigInt?
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  manualResults  ManualResult[]
+  screenshots    Screenshot[]
+
+  @@index([userId, startedAt])
+  @@index([status])
+}
+
+/// Question pratique notée à la main par l'administration.
+model ManualResult {
+  id        String   @id
+  attemptId String
+  label     String
+  value     String
+  markValue Float?
+  markMax   Float?
+  addedAt   BigInt
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId])
+}
+
+/// Capture d'écran rattachée à une question pratique (base64 en base).
+model Screenshot {
+  id        String   @id
+  attemptId String
+  name      String?
+  dataUrl   String
+  width     Int?
+  height    Int?
+  addedAt   BigInt
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId])
+}

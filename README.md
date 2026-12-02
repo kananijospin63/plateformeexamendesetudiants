@@ -2,11 +2,23 @@
 
 React + Vite + Tailwind CSS 3 + React Router DOM + Lucide React + jsPDF + SheetJS.
 
+**Frontend** (React) · **API** (Express + Prisma + PostgreSQL) · **Base de données** (Neon).
+
 ```bash
+# Frontend
 npm install
-npm run dev      # développement
+npm run dev      # développement (http://localhost:5173)
 npm run build    # build de production
 npm run lint
+
+# API
+cd server
+npm install
+npm run prisma:generate
+npm run prisma:push
+npm run seed
+npm run dev      # http://localhost:4000
+npm run test:api # test de bout en bout de l'API
 ```
 
 ## Routes
@@ -36,7 +48,12 @@ Les routes `/etudiant/*` et `/admin/*` sont protégées par `ProtectedRoute` (se
 | Étudiant 2 | `Etudiant2` | `2620` |
 
 La connexion se fait par identifiant (insensible à la casse) ; l'administration peut aussi utiliser son e-mail.
-Les comptes se modifient dans `src/data/users.js`.
+
+Les comptes sont stockés en base avec un hash **bcrypt** (`server/prisma/seed.js`). Les mots de passe
+ci-dessus sont ceux du script de seed ; ils peuvent être personnalisés avec les variables
+`SEED_ADMIN_PASSWORD` et `SEED_STUDENT_PASSWORD`. Le bloc d'aide qui affiche les identifiants de
+démonstration n'apparaît **qu'en développement** (`import.meta.env.DEV`) : aucun mot de passe n'est
+embarqué dans le bundle de production.
 
 ## L'épreuve
 
@@ -55,7 +72,7 @@ Les comptes se modifient dans `src/data/users.js`.
 
 Avant d'ouvrir l'épreuve, l'étudiant doit renseigner six informations sur `/etudiant/profil` :
 nom, post-nom, prénom, adresse mail, université ou institut, département. Le dossier est
-enregistré dans `localStorage` (`pea.v1.profiles`) et repris sur le relevé, les exports et le
+**enregistré en base de données** (table `Profile`) et repris sur le relevé, les exports et le
 tableau de bord administrateur. Il n'est plus modifiable une fois l'épreuve ouverte.
 
 ## Publication des résultats
@@ -73,7 +90,10 @@ Le corrigé transmis comportait deux incohérences, rectifiées après vérifica
 - **Question 8** (`&&`) : le tableau indiquait D, la bonne réponse est **B — ET logique**.
 - **Question 18** (commentaires Java) : absente du tableau, la bonne réponse est **B**.
 
-Les réponses retenues sont dans `src/data/questions.js` (champ `answer`) et rappelées sur la page `/admin/corrige`.
+Les réponses retenues sont **côté serveur**, dans la table `ANSWER_KEY`
+(`server/src/routes/attempts.js`) : le front ne connaît plus les solutions, ce qui évite qu'un
+étudiant les extraie du bundle. La page `/admin/corrige` affiche le corrigé à l'administration
+(copie transposée du tableau, servie par l'API).
 
 ## Exports
 
@@ -154,20 +174,127 @@ Dans le détail d'une copie, le bloc « Compléments du relevé » permet à l'a
 Une capture peut être ajoutée seule, ou en même temps qu'une question : le formulaire de
 question rempli est alors enregistré automatiquement avec la capture.
 
-Ces compléments sont enregistrés avec la copie (`pea.v1.extras`) et repris dans le PDF téléchargé
-et dans la partie pratique du relevé en ligne. Le stockage local est plafonné à ~3,6 Mo : un
-message invite à supprimer une capture si la limite est atteinte. Ils sont automatiquement effacés
-lorsque l'administrateur réinitialise la copie de l'étudiant.
+Ces compléments sont **enregistrés en base** (tables `ManualResult` et `Screenshot`) et repris dans le
+PDF téléchargé et dans la partie pratique du relevé en ligne. Les captures sont stockées en **base64**
+dans la colonne `dataUrl` de la table `Screenshot` ; l'API refuse toute image dépassant 2,8 Mo et
+n'accepte que le préfixe `data:image/`. Ils sont automatiquement effacés lorsque l'administrateur
+réinitialise la copie de l'étudiant.
 
 ## Persistance
 
-Pas de backend : `src/services/storage.js` encapsule tout l'accès aux données dans `localStorage`
-(clés `pea.v1.session`, `pea.v1.attempts`, `pea.v1.profiles` et `pea.v1.extras`). Il suffira de
-remplacer ce module par des appels API lorsqu'une base de données sera disponible — les composants
-n'accèdent jamais au stockage directement.
+Les données vivent dans **PostgreSQL (Neon)**, accessible uniquement via l'API Express :
 
-Les mots de passe sont en clair dans `src/data/users.js` : c'est acceptable pour une démonstration,
-pas pour une mise en production.
+| Table | Contenu |
+|---|---|
+| `User` | comptes (identifiant, e-mail, hash bcrypt, rôle) |
+| `Profile` | dossier d'inscription (6 champs, lié à l'utilisateur) |
+| `Attempt` | copie d'examen (réponses JSON, statut, note, publication, horodatages) |
+| `ManualResult` | note pratique saisie à la main |
+| `Screenshot` | capture d'écran en base64 |
+
+### Frontend ↔ API
+
+`src/services/api.js` encapsule les appels HTTP (URL dans `VITE_API_URL`, jeton JWT dans
+`localStorage['pea.v1.token']`, erreurs normalisées en `ApiError`).
+
+`src/services/storage.js` conserve **la même interface qu'avant** (`listAttempts()`, `getProfile()`,
+`getExtras()`…) mais au-dessus d'un **cache mémoire** alimenté par l'API : `hydrate()` charge une
+fois les données du rôle connecté, chaque écriture met à jour le cache après la réponse du serveur.
+Les pages n'accèdent jamais directement au réseau.
+
+### API REST
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| `POST` | `/api/auth/login` | public | Connexion (identifiant **ou** e-mail) |
+| `GET` | `/api/auth/me` | authentifié | Compte courant |
+| `GET` | `/api/users` | admin | Liste des comptes |
+| `GET` | `/api/profiles` | admin | Tous les dossiers |
+| `GET` `PUT` `DELETE` | `/api/profiles/:userId` | propriétaire ou admin | Lire / enregistrer / vider un dossier |
+| `GET` | `/api/attempts` | admin | Toutes les copies |
+| `GET` | `/api/attempts/mine` | étudiant | Sa copie |
+| `GET` `DELETE` | `/api/attempts/:id` | propriétaire ou admin | Détail / suppression d'une copie |
+| `POST` | `/api/attempts/start` | étudiant | Démarrer l'épreuve (une seule copie par étudiant) |
+| `PATCH` | `/api/attempts/:id/answer` | propriétaire | Enregistrer une réponse |
+| `POST` | `/api/attempts/:id/submit` | propriétaire | Soumettre (la note est calculée côté serveur) |
+| `PATCH` | `/api/attempts/:id/publish` | admin | Publier / retirer la publication |
+| `DELETE` | `/api/attempts/all`, `/api/attempts/user/:userId` | admin | Réinitialiser les copies |
+| `POST` `DELETE` | `/api/extras/:attemptId/manual` | admin | Notes pratiques |
+| `POST` `DELETE` | `/api/extras/:attemptId/screenshot` | admin | Captures d'écran |
+
+### Sécurité
+
+- Mots de passe hachés avec **bcrypt** ; jamais renvoyés par l'API.
+- **JWT** signé (`HS256`), durée de vie configurable (`JWT_EXPIRES_IN`, 12 h par défaut).
+- `requireAuth` recharge l'utilisateur en base à chaque requête : un compte supprimé perd
+  immédiatement l'accès.
+- `requireRole('admin')` protège les routes d'administration ; un étudiant ne peut ni lire ni
+  modifier la copie d'un autre.
+- Le message d'erreur de connexion est **identique** pour un compte inconnu et un mot de passe
+  faux (pas d'énumération de comptes).
+- Liste blanche CORS (`CORS_ORIGINS`), corps JSON limité à 6 Mo.
+- En production, l'API **refuse de démarrer** si `DATABASE_URL` ou `JWT_SECRET` manquent.
+
+## Déploiement
+
+Deux fichiers de configuration sont fournis : **`render.yaml`** (blueprint Render) et
+**`vercel.json`** (build Vercel avec réécriture SPA, indispensable pour les liens profonds
+comme `/admin/copie/:id`).
+
+### 1. Base de données — Neon
+
+1. Créer un projet sur [console.neon.tech](https://console.neon.tech) et une région (ex. `eu-central-1`).
+2. **Connection string** → copier la chaîne *pooler* et la chaîne *directe*.
+3. Lancer le script de mise en place :
+
+   ```bash
+   cd server
+   DATABASE_URL="postgresql://...-pooler.../neondb?sslmode=require" \
+   DIRECT_URL="postgresql://.../neondb?sslmode=require" \
+   npx prisma db push
+   DATABASE_URL="..." DIRECT_URL="..." npm run seed
+   ```
+
+   `DATABASE_URL` (pooler) sert à l'application ; `DIRECT_URL` (direct) est nécessaire à
+   `prisma db push`.
+
+### 2. API — Render
+
+1. **New → Web Service**, puis relier le dépôt GitHub.
+2. Réglages :
+   - **Root Directory** : `server`
+   - **Build Command** : `npm install && npx prisma generate`
+   - **Start Command** : `npm start`
+   - **Health Check Path** : `/api/health`
+3. Variables d'environnement :
+
+   | Variable | Valeur |
+   |---|---|
+   | `DATABASE_URL` | chaîne pooler Neon |
+   | `DIRECT_URL` | chaîne directe Neon |
+   | `JWT_SECRET` | `openssl rand -base64 48` |
+   | `JWT_EXPIRES_IN` | `12h` |
+   | `CORS_ORIGINS` | `https://<votre-app>.vercel.app` |
+   | `NODE_VERSION` | `20` |
+
+   `PORT` est injecté automatiquement par Render.
+
+4. Note : Render met le service **en veille** après quelques minutes d'inactivité ; la première
+   requête peut donc être lente. Pour un plan payant, activer « Always On ».
+
+### 3. Frontend — Vercel
+
+1. **New Project**, relier le dépôt GitHub.
+2. Réglages : framework **Vite**, build `npm run build`, output `dist`.
+3. Variable d'environnement : `VITE_API_URL` = `https://<votre-api>.onrender.com`
+   (sans slash final).
+4. Déployer. Pour toute modification de `VITE_API_URL`, **redéployer** — la variable est lue au
+   moment du build.
+
+### 4. Ordre de mise en production
+
+Neon (schéma + seed) → Render (API, vérifier `/api/health`) → Vercel (front, `VITE_API_URL` vers
+l'URL Render) → ajouter l'URL Vercel dans `CORS_ORIGINS` de Render, puis redéployer l'API.
 
 ## Structure
 
@@ -177,14 +304,21 @@ src/
                 ResultDetail, ScoreHeadline (note générale /10), PracticalPart (partie pratique),
                 ProtectedRoute, Logo, Navbar, Footer
   context/      AuthContext (contexte), AuthProvider (état de session)
-  data/         questions.js (25 questions, parties, barème), users.js (comptes)
+  data/         questions.js (25 questions, parties, barème)
   layouts/      PublicLayout, DashboardLayout (navigation latérale)
   pages/        Home, Contact, Login, NotFound
                 student/  StudentDashboard, StudentProfile, Exam, StudentResult
                 admin/    AdminDashboard, AdminCopies, AdminCopyDetail, AdminCorrige
   routes/       AppRoutes
-  services/     storage.js (session, dossiers, tentatives, publication, compléments)
+  services/     api.js (client HTTP + jeton JWT), storage.js (cache mémoire au-dessus de l'API)
   utils/        constants, form, identity, image (compression), scoring, exports (PDF/Excel)
+
+server/
+  prisma/       schema.prisma (User, Profile, Attempt, ManualResult, Screenshot), seed.js
+  scripts/      api-smoke.mjs (test de bout en bout de l'API)
+  src/          server.js (CORS, routage, arrêt propre), config.js, prisma.js, serializers.js
+                middleware/auth.js (JWT, requireAuth, requireRole)
+                routes/       auth.js, profiles.js, attempts.js, extras.js
 ```
 
 ## Images

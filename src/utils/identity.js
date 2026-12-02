@@ -1,9 +1,9 @@
-import { findUserById } from '../data/users.js';
-import { getProfile, isProfileComplete } from '../services/storage.js';
+import { findUserById, getProfile, isProfileComplete } from '../services/storage.js';
 
 /**
  * Identité affichée d'un étudiant : le dossier saisi avant l'épreuve fait foi,
  * avec repli sur le compte lorsque le dossier n'est pas encore complété.
+ * Les comptes proviennent de l'API (cache mémoire).
  */
 export function getStudentIdentity(userId) {
   const user = findUserById(userId);

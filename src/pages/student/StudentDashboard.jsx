@@ -40,8 +40,8 @@ export default function StudentDashboard() {
     ? Math.max(0, Math.round((attempt.startedAt + EXAM_DURATION_MS - now) / 1000))
     : 0;
 
-  const finishExpired = () => {
-    const result = submitAttempt(attempt.id, { autoSubmitted: true });
+  const finishExpired = async () => {
+    const result = await submitAttempt(attempt.id, { autoSubmitted: true });
     setAttempt(result);
   };
 

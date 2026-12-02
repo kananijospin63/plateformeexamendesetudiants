@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
   PROFILE_FIELDS,
   getAttempt,
   getExtras,
+  loadExtras,
   publishAttempt,
   resetProfile,
   unpublishAttempt,
@@ -33,6 +34,22 @@ export default function AdminCopyDetail() {
   const [attempt, setAttempt] = useState(() => getAttempt(attemptId));
   const [extras, setExtras] = useState(() => getExtras(attemptId));
   const [busy, setBusy] = useState(false);
+
+  /* Les compléments (captures incluses) sont chargés à la demande :
+     ouvrir directement l'URL d'une copie ne doit pas afficher une partie pratique vide. */
+  useEffect(() => {
+    let alive = true;
+    loadExtras(attemptId)
+      .then((loaded) => {
+        if (alive) setExtras(loaded);
+      })
+      .catch(() => {
+        /* copie introuvable : l'écran ci-dessous s'en charge */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [attemptId]);
 
   if (!attempt || attempt.status !== 'submitted') {
     return (
@@ -62,19 +79,30 @@ export default function AdminCopyDetail() {
     profile: identity.profile,
   };
 
-  const togglePublication = () => {
+  const togglePublication = async () => {
     const message = published
       ? `Retirer la note publiée de ${identity.displayName} ? Le relevé redeviendra inaccessible.`
       : `Publier la note de ${identity.displayName} ? L’étudiant pourra consulter son relevé et son corrigé.`;
     if (!window.confirm(message)) return;
-    setAttempt(published ? unpublishAttempt(attempt.id) : publishAttempt(attempt.id));
+    setBusy(true);
+    try {
+      const updated = published ? await unpublishAttempt(attempt.id) : await publishAttempt(attempt.id);
+      setAttempt((prev) => ({ ...prev, ...updated }));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleResetProfile = () => {
+  const handleResetProfile = async () => {
     const message = `Effacer le dossier d’inscription de ${identity.displayName} ? L’étudiant devra saisir à nouveau ses informations. La copie et la note ne sont pas modifiées.`;
     if (!window.confirm(message)) return;
-    resetProfile(attempt.userId);
-    window.location.reload();
+    setBusy(true);
+    try {
+      await resetProfile(attempt.userId);
+      window.location.reload();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const downloadPdf = async () => {

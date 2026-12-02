@@ -1,0 +1,26 @@
+# Déploiement Render (blueprint) — https://render.com/docs/blueprint-spec
+#
+# Relier le dépôt à Render avec « Apply this blueprint », puis renseigner les
+# variables d'environnement ci-dessous (Render les affiche vides à créer).
+services:
+  - type: web
+    name: plateforme-examens-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npx prisma generate
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '20'
+      - key: DATABASE_URL
+        sync: false # chaîne « pooler » Neon
+      - key: DIRECT_URL
+        sync: false # chaîne « directe » Neon (prisma db push)
+      - key: JWT_SECRET
+        generateValue: true # secret aléatoire généré par Render
+      - key: JWT_EXPIRES_IN
+        value: '12h'
+      - key: CORS_ORIGINS
+        sync: false # ex. https://plateforme-examens.vercel.app

@@ -16,9 +16,9 @@ import {
   Users,
 } from 'lucide-react';
 import { EXAM, PARTS } from '../../data/questions.js';
-import { STUDENTS } from '../../data/users.js';
 import {
   listAttempts,
+  listStudents,
   publishAttempt,
   resetUserAttempts,
   unpublishAttempt,
@@ -57,32 +57,34 @@ export default function AdminDashboard() {
     ? published.reduce((sum, attempt) => sum + attempt.score, 0) / published.length
     : 0;
 
-  const refresh = () => setAttempts(listAttempts());
+  const STUDENTS = listStudents();
 
-  const handleReset = (student) => {
+  const refresh = () => setAttempts([...listAttempts()]);
+
+  const handleReset = async (student) => {
     const confirmed = window.confirm(
       `Réinitialiser la tentative de ${student.displayName} ? La copie et la note seront supprimées et l’étudiant pourra repasser l’épreuve.`,
     );
     if (!confirmed) return;
-    resetUserAttempts(student.id);
+    await resetUserAttempts(student.id);
     refresh();
   };
 
-  const handlePublish = (attempt, student) => {
+  const handlePublish = async (attempt, student) => {
     const confirmed = window.confirm(
       `Publier la note de ${student.displayName} ? L’étudiant pourra consulter son relevé et son corrigé.`,
     );
     if (!confirmed) return;
-    publishAttempt(attempt.id);
+    await publishAttempt(attempt.id);
     refresh();
   };
 
-  const handleUnpublish = (attempt, student) => {
+  const handleUnpublish = async (attempt, student) => {
     const confirmed = window.confirm(
       `Retirer la note publiée de ${student.displayName} ? Le relevé redeviendra inaccessible pour l’étudiant.`,
     );
     if (!confirmed) return;
-    unpublishAttempt(attempt.id);
+    await unpublishAttempt(attempt.id);
     refresh();
   };
 

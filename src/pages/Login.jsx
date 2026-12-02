@@ -15,8 +15,18 @@ import Button from '../components/Button.jsx';
 import Avatar from '../components/Avatar.jsx';
 import { inputClass } from '../utils/form.js';
 import { useAuth } from '../context/AuthContext.js';
-import { USERS } from '../data/users.js';
 import { LOGIN_HIGHLIGHTS, SITE_NAME } from '../utils/constants.js';
+
+/* Les comptes de démonstration ne sont proposés qu'en développement :
+   en production, aucun mot de passe n'est exposé dans le bundle.
+   Les comptes réels sont ceux du script de seed (server/prisma/seed.js). */
+const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV;
+
+const DEMO_ACCOUNTS = [
+  { username: 'Admin', password: 'admin2026', role: 'admin' },
+  { username: 'Etudiant1', password: '2620', role: 'student' },
+  { username: 'Etudiant2', password: '2620', role: 'student' },
+];
 
 function validate(values) {
   const errors = {};
@@ -38,6 +48,7 @@ export default function Login() {
 
   const [values, setValues] = useState({ identifier: '', password: '' });
   const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [forgot, setForgot] = useState(false);
@@ -57,7 +68,7 @@ export default function Login() {
     setErrors({});
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = validate(values);
 
@@ -66,7 +77,14 @@ export default function Login() {
       return;
     }
 
-    const found = login(values.identifier, values.password);
+    setBusy(true);
+    setErrors({});
+    let found = null;
+    try {
+      found = await login(values.identifier, values.password);
+    } finally {
+      setBusy(false);
+    }
 
     if (!found) {
       setErrors({ form: 'Identifiant ou mot de passe incorrect. Vérifiez vos accès.' });
@@ -237,41 +255,43 @@ export default function Login() {
                   </p>
                 )}
 
-                <Button type="submit" variant="primary" className="w-full">
-                  Se connecter <ArrowRight size={16} />
+                <Button type="submit" variant="primary" className="w-full" disabled={busy}>
+                  {busy ? 'Connexion…' : 'Se connecter'} <ArrowRight size={16} />
                 </Button>
               </form>
 
-              <div className="mt-6 rounded-lg border border-dashed border-primary/15 bg-slate-50/70 p-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-primary/45">
-                  Comptes de démonstration
-                </p>
-                <ul className="mt-2 space-y-1">
-                  {USERS.map((account) => (
-                    <li key={account.id}>
-                      <button
-                        type="button"
-                        onClick={() => fillAccount(account)}
-                        className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-white"
-                      >
-                        <Avatar size={28} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-mono text-[11px] font-semibold text-primary/80">
-                            {account.username}
+              {SHOW_DEMO_ACCOUNTS && (
+                <div className="mt-6 rounded-lg border border-dashed border-primary/15 bg-slate-50/70 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-primary/45">
+                    Comptes de démonstration
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {DEMO_ACCOUNTS.map((account) => (
+                      <li key={account.username}>
+                        <button
+                          type="button"
+                          onClick={() => fillAccount(account)}
+                          className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-white"
+                        >
+                          <Avatar size={28} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-mono text-[11px] font-semibold text-primary/80">
+                              {account.username}
+                            </span>
+                            <span className="block text-[11px] text-primary/45">
+                              {account.role === 'admin' ? 'Administrateur' : 'Étudiant'} · mot de
+                              passe {account.password}
+                            </span>
                           </span>
-                          <span className="block text-[11px] text-primary/45">
-                            {account.role === 'admin' ? 'Administrateur' : 'Étudiant'} · mot de
-                            passe {account.password}
+                          <span className="shrink-0 rounded bg-primary/5 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary/50">
+                            Pré-remplir
                           </span>
-                        </span>
-                        <span className="shrink-0 rounded bg-primary/5 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary/50">
-                          Pré-remplir
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <p className="mt-5 text-center text-xs text-primary/50">
                 Pas encore d’identifiants ?{' '}

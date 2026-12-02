@@ -1,65 +1,121 @@
-// Couche de persistance locale (localStorage) — remplace une base de données.
-// Toutes les lectures/écritures passent par ce module : il suffira de le remplacer
-// par des appels API lorsque le backend sera disponible.
+/**
+ * Couche de données de l'application — adossée à l'API REST (Render + Neon).
+ *
+ * Les pages consomment ces fonctions de façon synchrone (listAttempts(), getProfile()…).
+ * On conserve donc un cache mémoire, synchronisé avec le serveur :
+ *   - `hydrate()` charge une fois les données nécessaires au rôle connecté ;
+ *   - chaque écriture met à jour le cache immédiatement après la réponse serveur.
+ *
+ * Le cache ne contient jamais de secret : le token JWT vit dans api.js.
+ */
 import { EXAM } from '../data/questions.js';
-import { findUserByIdentifier } from '../data/users.js';
-import { gradeAnswers } from '../utils/scoring.js';
-
-const PREFIX = 'pea.v1.';
-const SESSION_KEY = `${PREFIX}session`;
-const ATTEMPTS_KEY = `${PREFIX}attempts`;
-const PROFILES_KEY = `${PREFIX}profiles`;
-const EXTRAS_KEY = `${PREFIX}extras`;
-
-// Plafond de sécurité pour le stockage local (les captures sont des data URLs).
-const MAX_EXTRAS_CHARS = 3_600_000;
+import { api, setToken } from './api.js';
 
 const EXAM_DURATION_MS = EXAM.durationMinutes * 60 * 1000;
 
-function readJSON(key, fallback) {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
+/* ————————————————————————— Cache mémoire ————————————————————————— */
+
+const cache = {
+  user: null,
+  profiles: {}, // userId -> profil
+  attempts: [], // toutes les copies visibles pour l'utilisateur
+  extras: {}, // attemptId -> { manualResults, screenshots }
+  users: [], // liste des comptes (admin)
+};
+
+export function resetCache() {
+  cache.user = null;
+  cache.profiles = {};
+  cache.attempts = [];
+  cache.extras = {};
+  cache.users = [];
 }
 
-function writeJSON(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* quota ou stockage désactivé : on ignore */
+/** Charge les données du rôle connecté. À appeler après login et au démarrage. */
+export async function hydrate(user) {
+  resetCache();
+  cache.user = user;
+  if (!user) return;
+
+  if (user.role === 'admin') {
+    const [attemptsRes, profilesRes, usersRes] = await Promise.all([
+      api.get('/api/attempts'),
+      api.get('/api/profiles'),
+      api.get('/api/users'),
+    ]);
+    cache.attempts = attemptsRes.attempts || [];
+    cache.profiles = profilesRes.profiles || {};
+    cache.users = usersRes.users || [];
+    return;
   }
+
+  const [mine, profile] = await Promise.all([
+    api.get('/api/attempts/mine'),
+    api.get(`/api/profiles/${user.id}`),
+  ]);
+  cache.attempts = mine.attempt ? [mine.attempt] : [];
+  if (mine.attempt) {
+    cache.extras[mine.attempt.id] = {
+      manualResults: mine.attempt.manualResults || [],
+      screenshots: mine.attempt.screenshots || [],
+    };
+  }
+  if (profile.profile) cache.profiles[user.id] = profile.profile;
 }
 
-/* ————— Authentification ————— */
+/** Charge les compléments d'une copie (admin : à la demande). */
+export async function loadExtras(attemptId) {
+  if (cache.extras[attemptId]) return cache.extras[attemptId];
+  const { attempt } = await api.get(`/api/attempts/${attemptId}`);
+  const extras = {
+    manualResults: attempt?.manualResults || [],
+    screenshots: attempt?.screenshots || [],
+  };
+  cache.extras[attemptId] = extras;
+  return extras;
+}
 
-export function authenticate(identifier, password) {
-  const user = findUserByIdentifier(identifier);
-  if (!user || user.password !== password) return null;
-  const { password: _password, ...safeUser } = user;
-  return safeUser;
+/* ———————————————————————— Authentification ———————————————————————— */
+
+/** Connexion : renvoie l'utilisateur ou null si les identifiants sont faux. */
+export async function authenticate(identifier, password) {
+  try {
+    const { token, user } = await api.post(
+      '/api/auth/login',
+      { identifier, password },
+      { auth: false },
+    );
+    setToken(token);
+    await hydrate(user);
+    return user;
+  } catch {
+    return null;
+  }
 }
 
 export function getSessionUser() {
-  const user = readJSON(SESSION_KEY, null);
-  return user && user.id ? user : null;
+  return cache.user;
 }
 
-export function setSession(user) {
-  writeJSON(SESSION_KEY, user);
-}
-
-export function clearSession() {
+/** Rétablit la session depuis le token au démarrage. Renvoie l'utilisateur ou null. */
+export async function restoreSession() {
   try {
-    window.localStorage.removeItem(SESSION_KEY);
+    const { user } = await api.get('/api/auth/me');
+    await hydrate(user);
+    return user;
   } catch {
-    /* ignore */
+    setToken(null);
+    resetCache();
+    return null;
   }
 }
 
-/* ————— Dossier étudiant ————— */
+export function clearSession() {
+  setToken(null);
+  resetCache();
+}
+
+/* ————————————————————————— Dossier étudiant ————————————————————————— */
 
 export const PROFILE_FIELDS = [
   { key: 'nom', label: 'Nom' },
@@ -80,30 +136,23 @@ export const EMPTY_PROFILE = {
 };
 
 export function listProfiles() {
-  const profiles = readJSON(PROFILES_KEY, {});
-  return profiles && typeof profiles === 'object' ? profiles : {};
+  return cache.profiles;
 }
 
 export function getProfile(userId) {
-  return listProfiles()[userId] ?? null;
+  return cache.profiles[userId] ?? null;
 }
 
-export function saveProfile(userId, values) {
-  const profile = {
-    ...EMPTY_PROFILE,
-    ...getProfile(userId),
-    ...values,
-    updatedAt: Date.now(),
-  };
-  writeJSON(PROFILES_KEY, { ...listProfiles(), [userId]: profile });
+export async function saveProfile(userId, values) {
+  const { profile } = await api.put(`/api/profiles/${userId}`, values);
+  cache.profiles[userId] = profile;
   return profile;
 }
 
-/** Vide le dossier de l'étudiant pour permettre une nouvelle saisie. */
-export function resetProfile(userId) {
-  const profiles = listProfiles();
-  delete profiles[userId];
-  writeJSON(PROFILES_KEY, profiles);
+/** Vide le dossier pour permettre une nouvelle saisie (la copie reste intacte). */
+export async function resetProfile(userId) {
+  await api.del(`/api/profiles/${userId}`);
+  delete cache.profiles[userId];
 }
 
 export function isProfileComplete(userId) {
@@ -112,194 +161,143 @@ export function isProfileComplete(userId) {
   return PROFILE_FIELDS.every(({ key }) => String(profile[key] || '').trim().length > 0);
 }
 
-/* ————— Compléments du relevé (résultats manuels, captures d'écran) ————— */
+/* ————————————— Compléments du relevé (notes manuelles, captures) ————————————— */
 
 export const EMPTY_EXTRAS = { manualResults: [], screenshots: [] };
 
-function listExtras() {
-  const extras = readJSON(EXTRAS_KEY, {});
-  return extras && typeof extras === 'object' ? extras : {};
-}
-
 export function getExtras(attemptId) {
-  const extras = listExtras()[attemptId];
+  const extras = cache.extras[attemptId];
   return {
     manualResults: Array.isArray(extras?.manualResults) ? extras.manualResults : [],
     screenshots: Array.isArray(extras?.screenshots) ? extras.screenshots : [],
   };
 }
 
-function persistExtras(attemptId, extras) {
-  if (JSON.stringify(extras).length > MAX_EXTRAS_CHARS) return null;
-  writeJSON(EXTRAS_KEY, { ...listExtras(), [attemptId]: extras });
+function ensureExtras(attemptId) {
+  if (!cache.extras[attemptId]) {
+    cache.extras[attemptId] = { manualResults: [], screenshots: [] };
+  }
+  return cache.extras[attemptId];
+}
+
+/** Renvoie les compléments, ou null en cas d'échec (stockage refusé). */
+export async function addManualResult(attemptId, { label, value, mark = null }) {
+  try {
+    const { manualResult } = await api.post(`/api/extras/${attemptId}/manual`, {
+      label,
+      value,
+      mark,
+    });
+    const extras = ensureExtras(attemptId);
+    extras.manualResults = [...extras.manualResults, manualResult];
+    return extras;
+  } catch {
+    return null;
+  }
+}
+
+/** Renvoie les compléments, ou null en cas d'échec réseau. */
+export async function removeManualResult(attemptId, resultId) {
+  try {
+    await api.del(`/api/extras/manual/${resultId}`);
+  } catch {
+    return null;
+  }
+  const extras = ensureExtras(attemptId);
+  extras.manualResults = extras.manualResults.filter((item) => item.id !== resultId);
   return extras;
 }
 
-/** Renvoie null si le stockage est saturé (résultat non enregistré). */
-export function addManualResult(attemptId, { label, value, mark = null }) {
-  const extras = getExtras(attemptId);
-  const entry = {
-    id: `mr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    label,
-    value,
-    mark,
-    addedAt: Date.now(),
-  };
-  return persistExtras(attemptId, {
-    ...extras,
-    manualResults: [...extras.manualResults, entry],
-  });
+/** Renvoie les compléments, ou null si la capture a été refusée (taille). */
+export async function addScreenshot(attemptId, shot) {
+  try {
+    const { screenshot } = await api.post(`/api/extras/${attemptId}/screenshot`, {
+      dataUrl: shot.dataUrl,
+      name: shot.name,
+      width: shot.width,
+      height: shot.height,
+    });
+    const extras = ensureExtras(attemptId);
+    extras.screenshots = [...extras.screenshots, screenshot];
+    return extras;
+  } catch {
+    return null;
+  }
 }
 
-export function removeManualResult(attemptId, resultId) {
-  const extras = getExtras(attemptId);
-  return persistExtras(attemptId, {
-    ...extras,
-    manualResults: extras.manualResults.filter((item) => item.id !== resultId),
-  });
+/** Renvoie les compléments, ou null en cas d'échec réseau. */
+export async function removeScreenshot(attemptId, shotId) {
+  try {
+    await api.del(`/api/extras/screenshot/${shotId}`);
+  } catch {
+    return null;
+  }
+  const extras = ensureExtras(attemptId);
+  extras.screenshots = extras.screenshots.filter((item) => item.id !== shotId);
+  return extras;
 }
 
-/** Renvoie null si le quota local est atteint (capture non enregistrée). */
-export function addScreenshot(attemptId, shot) {
-  const extras = getExtras(attemptId);
-  const entry = {
-    id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    addedAt: Date.now(),
-    ...shot,
-  };
-  return persistExtras(attemptId, {
-    ...extras,
-    screenshots: [...extras.screenshots, entry],
-  });
-}
-
-export function removeScreenshot(attemptId, shotId) {
-  const extras = getExtras(attemptId);
-  return persistExtras(attemptId, {
-    ...extras,
-    screenshots: extras.screenshots.filter((item) => item.id !== shotId),
-  });
-}
-
-function deleteExtras(attemptIds) {
-  const all = listExtras();
-  attemptIds.forEach((attemptId) => delete all[attemptId]);
-  writeJSON(EXTRAS_KEY, all);
-}
-
-/* ————— Tentatives d'examen ————— */
+/* ————————————————————————— Tentatives d'examen ————————————————————————— */
 
 export function listAttempts() {
-  const attempts = readJSON(ATTEMPTS_KEY, []);
-  return Array.isArray(attempts) ? attempts : [];
-}
-
-function persistAttempts(attempts) {
-  writeJSON(ATTEMPTS_KEY, attempts);
+  return cache.attempts;
 }
 
 export function getAttempt(attemptId) {
-  return listAttempts().find((attempt) => attempt.id === attemptId) ?? null;
+  return cache.attempts.find((attempt) => attempt.id === attemptId) ?? null;
 }
 
-/** Dernière tentative de l'étudiant (en cours ou terminée). */
+/** Dernière copie de l'étudiant (en cours ou terminée). */
 export function getAttemptForUser(userId) {
   return (
-    listAttempts()
+    cache.attempts
       .filter((attempt) => attempt.userId === userId)
       .sort((a, b) => b.startedAt - a.startedAt)[0] ?? null
   );
 }
 
-export function startAttempt(userId) {
-  const existing = getAttemptForUser(userId);
-  if (existing && existing.status === 'in_progress') return existing;
-  // Une seule tentative par étudiant : l'administration doit réinitialiser la copie.
-  if (existing) return existing;
-
-  const attempt = {
-    id: `att-${userId}-${Date.now()}`,
-    examId: EXAM.id,
-    userId,
-    status: 'in_progress',
-    startedAt: Date.now(),
-    submittedAt: null,
-    answers: {},
-    autoSubmitted: false,
-    correct: null,
-    score: null,
-    timeUsedSec: null,
-    published: false,
-    publishedAt: null,
-  };
-
-  persistAttempts([attempt, ...listAttempts()]);
+export async function startAttempt() {
+  const { attempt } = await api.post('/api/attempts/start');
+  const index = cache.attempts.findIndex((item) => item.id === attempt.id);
+  if (index === -1) cache.attempts = [attempt, ...cache.attempts];
+  else cache.attempts[index] = attempt;
   return attempt;
 }
 
-export function saveAnswer(attemptId, questionId, option) {
-  const attempts = listAttempts();
-  const index = attempts.findIndex((attempt) => attempt.id === attemptId);
-  if (index === -1) return null;
+export async function saveAnswer(attemptId, questionId, option) {
+  try {
+    const { attempt } = await api.patch(`/api/attempts/${attemptId}/answer`, {
+      questionId,
+      option,
+    });
+    const index = cache.attempts.findIndex((item) => item.id === attemptId);
+    if (index !== -1) cache.attempts[index] = { ...cache.attempts[index], ...attempt };
+    return attempt;
+  } catch {
+    return null;
+  }
+}
 
-  const attempt = attempts[index];
-  if (attempt.status !== 'in_progress') return attempt;
-
-  attempt.answers = { ...attempt.answers, [questionId]: option };
-  attempts[index] = attempt;
-  persistAttempts(attempts);
+export async function submitAttempt(attemptId, { autoSubmitted = false } = {}) {
+  const { attempt } = await api.post(`/api/attempts/${attemptId}/submit`, { autoSubmitted });
+  const index = cache.attempts.findIndex((item) => item.id === attemptId);
+  if (index !== -1) cache.attempts[index] = { ...cache.attempts[index], ...attempt };
+  else cache.attempts = [attempt, ...cache.attempts];
   return attempt;
 }
 
-export function submitAttempt(attemptId, { autoSubmitted = false } = {}) {
-  const attempts = listAttempts();
-  const index = attempts.findIndex((attempt) => attempt.id === attemptId);
-  if (index === -1) return null;
-
-  const attempt = attempts[index];
-  if (attempt.status === 'submitted') return attempt;
-
-  const submittedAt = Date.now();
-  const graded = gradeAnswers(attempt.answers);
-  const elapsed = Math.round((submittedAt - attempt.startedAt) / 1000);
-
-  const submitted = {
-    ...attempt,
-    status: 'submitted',
-    submittedAt,
-    autoSubmitted,
-    correct: graded.correct,
-    score: graded.score,
-    timeUsedSec: Math.min(elapsed, Math.round(EXAM_DURATION_MS / 1000)),
-    // La note reste confidentielle jusqu'à la publication par l'administration.
-    published: false,
-    publishedAt: null,
-  };
-
-  attempts[index] = submitted;
-  persistAttempts(attempts);
-  return submitted;
+export async function publishAttempt(attemptId) {
+  const { attempt } = await api.patch(`/api/attempts/${attemptId}/publish`, { published: true });
+  const index = cache.attempts.findIndex((item) => item.id === attemptId);
+  if (index !== -1) cache.attempts[index] = { ...cache.attempts[index], ...attempt };
+  return attempt;
 }
 
-/** L'administration publie la note : l'étudiant peut alors consulter son relevé. */
-export function publishAttempt(attemptId) {
-  const attempts = listAttempts();
-  const index = attempts.findIndex((attempt) => attempt.id === attemptId);
-  if (index === -1) return null;
-
-  attempts[index] = { ...attempts[index], published: true, publishedAt: Date.now() };
-  persistAttempts(attempts);
-  return attempts[index];
-}
-
-export function unpublishAttempt(attemptId) {
-  const attempts = listAttempts();
-  const index = attempts.findIndex((attempt) => attempt.id === attemptId);
-  if (index === -1) return null;
-
-  attempts[index] = { ...attempts[index], published: false, publishedAt: null };
-  persistAttempts(attempts);
-  return attempts[index];
+export async function unpublishAttempt(attemptId) {
+  const { attempt } = await api.patch(`/api/attempts/${attemptId}/publish`, { published: false });
+  const index = cache.attempts.findIndex((item) => item.id === attemptId);
+  if (index !== -1) cache.attempts[index] = { ...cache.attempts[index], ...attempt };
+  return attempt;
 }
 
 /** Millisecondes restantes avant la fin de l'épreuve. */
@@ -308,22 +306,38 @@ export function remainingMs(attempt) {
   return Math.max(0, attempt.startedAt + EXAM_DURATION_MS - Date.now());
 }
 
-export function deleteAttempt(attemptId) {
-  persistAttempts(listAttempts().filter((attempt) => attempt.id !== attemptId));
-  deleteExtras([attemptId]);
+export async function deleteAttempt(attemptId) {
+  await api.del(`/api/attempts/${attemptId}`);
+  cache.attempts = cache.attempts.filter((attempt) => attempt.id !== attemptId);
+  delete cache.extras[attemptId];
 }
 
-/** Autorise un étudiant à repasser l'épreuve (supprime ses tentatives). */
-export function resetUserAttempts(userId) {
-  const attempts = listAttempts();
-  const removed = attempts.filter((attempt) => attempt.userId === userId).map((a) => a.id);
-  persistAttempts(attempts.filter((attempt) => attempt.userId !== userId));
-  deleteExtras(removed);
+/** Autorise un étudiant à repasser l'épreuve (supprime ses copies). */
+export async function resetUserAttempts(userId) {
+  await api.del(`/api/attempts/user/${userId}`);
+  const removed = cache.attempts.filter((attempt) => attempt.userId === userId);
+  removed.forEach((attempt) => delete cache.extras[attempt.id]);
+  cache.attempts = cache.attempts.filter((attempt) => attempt.userId !== userId);
 }
 
-export function resetAllAttempts() {
-  persistAttempts([]);
-  writeJSON(EXTRAS_KEY, {});
+export async function resetAllAttempts() {
+  await api.del('/api/attempts/all');
+  cache.attempts = [];
+  cache.extras = {};
 }
 
 export { EXAM_DURATION_MS };
+
+/* ——————————————————— Liste des comptes (admin) ——————————————————— */
+
+export function listUsers() {
+  return cache.users;
+}
+
+export function findUserById(id) {
+  return cache.users.find((user) => user.id === id) ?? null;
+}
+
+export function listStudents() {
+  return cache.users.filter((user) => user.role === 'student');
+}

@@ -37,8 +37,9 @@ export default function AdminExtras({ attemptId, onChange }) {
     { obtained: 0, max: 0 },
   );
 
-  const submitManual = (event) => {
+  const submitManual = async (event) => {
     event.preventDefault();
+    if (busy) return;
     if (!label.trim() || !value.trim()) {
       setError('Renseignez la question et la note obtenue.');
       return;
@@ -48,28 +49,45 @@ export default function AdminExtras({ attemptId, onChange }) {
       setError('Note invalide. Écrivez par exemple « 1,5 / 2 » ou « 1,5 » (note sur 1).');
       return;
     }
-    const result = addManualResult(attemptId, {
-      label: label.trim(),
-      value: `${Number(mark.value.toFixed(2)).toString().replace('.', ',')} / ${Number(
-        mark.max.toFixed(2),
-      )
-        .toString()
-        .replace('.', ',')}`,
-      mark,
-    });
-    if (!result) {
-      setError('Stockage local saturé : supprimez des compléments avant d’en ajouter.');
-      return;
+
+    setBusy(true);
+    try {
+      const result = await addManualResult(attemptId, {
+        label: label.trim(),
+        value: `${formatMark(mark.value)} / ${formatMark(mark.max)}`,
+        mark,
+      });
+      if (!result) {
+        setError('Enregistrement impossible : vérifiez votre connexion puis réessayez.');
+        return;
+      }
+      setLabel('');
+      setValue('');
+      setError('');
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Enregistrement impossible.');
+    } finally {
+      setBusy(false);
     }
-    setLabel('');
-    setValue('');
-    setError('');
-    refresh();
   };
 
-  const handleRemoveManual = (resultId) => {
-    removeManualResult(attemptId, resultId);
-    refresh();
+  const handleRemoveManual = async (resultId) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await removeManualResult(attemptId, resultId);
+      if (!ok) {
+        setError('Suppression impossible : vérifiez votre connexion puis réessayez.');
+        return;
+      }
+      setError('');
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Suppression impossible.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleFiles = async (event) => {
@@ -94,23 +112,23 @@ export default function AdminExtras({ attemptId, onChange }) {
     try {
       for (const file of files) {
         const shot = await compressImage(file);
-        const result = addScreenshot(attemptId, shot);
+        const result = await addScreenshot(attemptId, shot);
         if (!result) {
-          setError(
-            'Espace de stockage local saturé : supprimez une capture avant d’en ajouter une autre.',
-          );
+          setError('Envoi de la capture impossible : vérifiez votre connexion puis réessayez.');
           break;
         }
       }
       if (pendingQuestion && value.trim()) {
         const mark = parseMark(value);
-        addManualResult(attemptId, {
+        const saved = await addManualResult(attemptId, {
           label: pendingQuestion,
           value: `${formatMark(mark.value)} / ${formatMark(mark.max)}`,
           mark,
         });
-        setLabel('');
-        setValue('');
+        if (saved) {
+          setLabel('');
+          setValue('');
+        }
       }
       refresh();
     } catch (err) {
@@ -121,9 +139,22 @@ export default function AdminExtras({ attemptId, onChange }) {
     }
   };
 
-  const handleRemoveShot = (shotId) => {
-    removeScreenshot(attemptId, shotId);
-    refresh();
+  const handleRemoveShot = async (shotId) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await removeScreenshot(attemptId, shotId);
+      if (!ok) {
+        setError('Suppression impossible : vérifiez votre connexion puis réessayez.');
+        return;
+      }
+      setError('');
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Suppression impossible.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -185,7 +216,8 @@ export default function AdminExtras({ attemptId, onChange }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Plus size={14} /> Ajouter la question
               </button>

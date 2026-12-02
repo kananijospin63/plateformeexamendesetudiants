@@ -77,6 +77,7 @@ export default function StudentProfile() {
   const [values, setValues] = useState(() => ({ ...EMPTY_PROFILE, ...(getProfile(user.id) || {}) }));
   const [errors, setErrors] = useState({});
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const complete = isProfileComplete(user.id);
 
@@ -87,35 +88,48 @@ export default function StudentProfile() {
     setSaved(false);
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = validate(values);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    saveProfile(user.id, {
-      nom: values.nom.trim(),
-      postNom: values.postNom.trim(),
-      prenom: values.prenom.trim(),
-      email: values.email.trim(),
-      universite: values.universite.trim(),
-      departement: values.departement.trim(),
-    });
-    setSaved(true);
+    setBusy(true);
+    try {
+      const saved = await saveProfile(user.id, {
+        nom: values.nom.trim(),
+        postNom: values.postNom.trim(),
+        prenom: values.prenom.trim(),
+        email: values.email.trim(),
+        universite: values.universite.trim(),
+        departement: values.departement.trim(),
+      });
+      setValues((prev) => ({ ...prev, ...saved }));
+      setSaved(true);
+    } catch (error) {
+      setErrors({ form: error.message || 'Enregistrement impossible.' });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     const message = locked
       ? 'Votre épreuve a déjà été ouverte. Effacer le dossier ne lavera pas la copie : vous pourrez saisir de nouvelles informations, mais la copie reste inchangée.'
       : 'Effacer les six informations du dossier ? Vous pourrez les saisir à nouveau.';
     if (!window.confirm(message)) return;
-    resetProfile(user.id);
-    setValues({ ...EMPTY_PROFILE });
-    setErrors({});
-    setSaved(false);
-    /* Le dossier redevient éditable : la saisie de nouvelles informations est
-       autorisée, la copie et la note de l'épreuve restent inchangées. */
-    setResetDone(true);
+    setBusy(true);
+    try {
+      await resetProfile(user.id);
+      setValues({ ...EMPTY_PROFILE });
+      setErrors({});
+      setSaved(false);
+      /* Le dossier redevient éditable : la saisie de nouvelles informations est
+         autorisée, la copie et la note de l'épreuve restent inchangées. */
+      setResetDone(true);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -144,6 +158,16 @@ export default function StudentProfile() {
               <p className="text-xs text-primary/50">Tous les champs sont obligatoires.</p>
             </div>
           </div>
+
+          {errors.form && (
+            <p
+              role="alert"
+              className="mt-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-700"
+            >
+              <Info size={15} className="mt-0.5 shrink-0" />
+              {errors.form}
+            </p>
+          )}
 
           {saved && (
             <p
@@ -214,14 +238,16 @@ export default function StudentProfile() {
               <div className="flex flex-wrap items-center gap-3 border-t border-primary/10 pt-5">
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 rounded-lg bg-gold px-5 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-amber-400"
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 rounded-lg bg-gold px-5 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Save size={16} /> Enregistrer mon dossier
+                  <Save size={16} /> {busy ? 'Enregistrement…' : 'Enregistrer mon dossier'}
                 </button>
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="inline-flex items-center gap-2 rounded-lg border border-primary/15 px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-slate-50"
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 rounded-lg border border-primary/15 px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <RotateCcw size={15} /> Réinitialiser
                 </button>
