@@ -122,6 +122,10 @@ La réinitialisation **efface uniquement les informations saisies** : la copie, 
 note ne sont pas modifiées. Une confirmation est demandée dans tous les cas ; côté étudiant, le
 message précise que la copie ne sera pas effacée par cette action.
 
+**Après une réinitialisation, le formulaire redevient immédiatement éditable** (les six champs
+vides), même si l'étudiant a déjà passé son épreuve : il peut saisir de nouvelles informations.
+Le bouton « Passer l'épreuve » n'apparaît de nouveau qu'une fois le dossier complet.
+
 ## Libellé des résultats
 
 La colonne « Résultat » du relevé (en ligne et dans le PDF/Excel) utilise les mots **« Reçu »**
