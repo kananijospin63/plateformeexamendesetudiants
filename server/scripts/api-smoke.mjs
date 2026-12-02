@@ -75,12 +75,23 @@ const run = async () => {
   const noToken = await call('GET', '/api/attempts/mine');
   check('sans token → 401', noToken.status === 401, `reçu ${noToken.status}`);
 
+  /* ——— Remise à zéro ——— */
+  /* Le test doit pouvoir être rejoué sur la même base : sans cela, la copie
+     laissée par l'exécution précédente est déjà soumise et quatre assertions
+     échouent (201 attendu, réponse refusée, compléments en double). */
+  console.log('\nRemise à zéro');
+  const cleanAttempts = await call('DELETE', `/api/attempts/user/${user.id}`, { token: adminToken });
+  check('copies de l’étudiant effacées → 204', cleanAttempts.status === 204, `reçu ${cleanAttempts.status}`);
+  const cleanProfile = await call('DELETE', `/api/profiles/${user.id}`, { token: adminToken });
+  check('dossier effacé → 204', cleanProfile.status === 204, `reçu ${cleanProfile.status}`);
+
   /* ——— Dossier ——— */
   console.log('\nDossier étudiant');
   const emptyProfile = await call('GET', `/api/profiles/${user.id}`, { token });
   check(
-    'profil initial vide ou absent',
-    emptyProfile.status === 200 && (emptyProfile.json?.profile === null || emptyProfile.status === 200),
+    'profil initial vide',
+    emptyProfile.status === 200 && emptyProfile.json?.profile === null,
+    `reçu ${emptyProfile.status}`,
   );
 
   const saved = await call('PUT', `/api/profiles/${user.id}`, {
@@ -126,6 +137,20 @@ const run = async () => {
       body: { questionId: i, option: 'a' },
     });
   }
+
+  /* Le front envoie les réponses sans attendre la précédente : un « lire puis
+     écrire » côté serveur perdait une clé sur 25 requêtes simultanées. */
+  await Promise.all(
+    Array.from({ length: 25 }, (_, index) =>
+      call('PATCH', `/api/attempts/${attempt.id}/answer`, {
+        token,
+        body: { questionId: index + 1, option: 'B' },
+      }),
+    ),
+  );
+  const concurrent = await call('GET', `/api/attempts/${attempt.id}`, { token });
+  const kept = Object.keys(concurrent.json?.attempt?.answers || {}).length;
+  check('25 réponses simultanées toutes conservées', kept === 25, `${kept}/25`);
 
   const submit = await call('POST', `/api/attempts/${attempt.id}/submit`, {
     token,

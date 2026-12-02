@@ -92,11 +92,30 @@ export default function Exam() {
 
   const select = async (questionId, option) => {
     /* Optimiste : l'interface réagit immédiatement, le serveur confirme ensuite. */
+    const previous = answers[questionId];
     setAttempt((prev) =>
       prev ? { ...prev, answers: { ...prev.answers, [questionId]: option } } : prev,
     );
     const updated = await saveAnswer(attempt.id, questionId, option);
-    if (updated) setAttempt((prev) => ({ ...prev, ...updated }));
+    if (!updated) {
+      /* Enregistrement refusé (réseau, copie déjà soumise) : on annule la
+         sélection pour ne pas laisser croire que la réponse est conservée. */
+      setAttempt((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev.answers };
+        if (previous) next[questionId] = previous;
+        else delete next[questionId];
+        return { ...prev, answers: next };
+      });
+      return;
+    }
+    setAttempt((prev) => ({
+      ...prev,
+      ...updated,
+      /* Les réponses locales sont au moins aussi récentes que la réponse HTTP :
+         elles gagnent en cas de conflit. */
+      answers: { ...updated.answers, ...prev.answers },
+    }));
   };
 
   /* Une question doit être répondue avant de passer à la suivante (ou de terminer). */

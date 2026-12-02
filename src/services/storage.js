@@ -9,7 +9,7 @@
  * Le cache ne contient jamais de secret : le token JWT vit dans api.js.
  */
 import { EXAM } from '../data/questions.js';
-import { api, setToken } from './api.js';
+import { api, getToken, setToken } from './api.js';
 
 const EXAM_DURATION_MS = EXAM.durationMinutes * 60 * 1000;
 
@@ -99,6 +99,12 @@ export function getSessionUser() {
 
 /** Rétablit la session depuis le token au démarrage. Renvoie l'utilisateur ou null. */
 export async function restoreSession() {
+  /* Visiteur non connecté : inutile d'appeler l'API, cela produisait un 401
+     dans la console à chaque ouverture de la page publique. */
+  if (!getToken()) {
+    resetCache();
+    return null;
+  }
   try {
     const { user } = await api.get('/api/auth/me');
     await hydrate(user);
@@ -271,8 +277,21 @@ export async function saveAnswer(attemptId, questionId, option) {
       option,
     });
     const index = cache.attempts.findIndex((item) => item.id === attemptId);
-    if (index !== -1) cache.attempts[index] = { ...cache.attempts[index], ...attempt };
-    return attempt;
+    if (index === -1) return attempt;
+    /* Le serveur renvoie l'état de la copie au moment de *sa* requête : des
+       réponses envoyées en parallèle peuvent manquer dans cet instantané.
+       On fusionne clé par clé pour ne jamais faire reculer le compteur. */
+    const merged = {
+      ...cache.attempts[index],
+      ...attempt,
+      answers: {
+        ...attempt.answers,
+        ...cache.attempts[index].answers,
+        [questionId]: attempt.answers?.[questionId] ?? option,
+      },
+    };
+    cache.attempts[index] = merged;
+    return merged;
   } catch {
     return null;
   }

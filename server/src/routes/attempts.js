@@ -128,11 +128,29 @@ router.patch('/:id/answer', requireAuth, requireRole('student'), async (req, res
     }
 
     const answers = { ...(attempt.answers || {}), [questionId]: option };
-    const updated = await prisma.attempt.update({
-      where: { id: attempt.id },
-      data: { answers },
+    /* Écriture atomique : le front envoie les réponses sans attendre la
+       précédente. Un « lire → modifier → écrire » en JavaScript perdait une
+       clé dès que deux requêtes se chevauchaient (25 réponses simultanées
+       n'en conservaient que 24). jsonb_set met à jour la seule clé visée. */
+    const touched = await prisma.$executeRaw`
+      UPDATE "Attempt"
+      SET answers = jsonb_set(
+        CASE WHEN jsonb_typeof(answers) = 'object' THEN answers ELSE '{}'::jsonb END,
+        ARRAY[${String(questionId)}::text],
+        to_jsonb(${option}::text),
+        true
+      )
+      WHERE id = ${attempt.id} AND status = 'in_progress'
+    `;
+    if (touched === 0) {
+      return res.status(409).json({ error: 'Cette copie est déjà soumise.' });
+    }
+
+    const updated = await prisma.attempt.findUnique({ where: { id: attempt.id } });
+    if (!updated) return res.status(404).json({ error: 'Copie introuvable.' });
+    return res.json({
+      attempt: serializeAttempt({ ...updated, answers: { ...answers, ...updated.answers } }),
     });
-    return res.json({ attempt: serializeAttempt(updated) });
   } catch (error) {
     return handlePrismaError(error, res);
   }
