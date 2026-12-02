@@ -17,7 +17,13 @@ app.use(
       if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`Origine non autorisée : ${origin}`));
+      /* Origine inconnue : on répond normalement, mais sans en-tête CORS, donc
+         le navigateur bloque. Lever une erreur ici produisait un 500 « erreur
+         interne » alors que le serveur n'était pas en cause, et brouillait le
+         diagnostic d'un simple oubli dans CORS_ORIGINS. */
+      // eslint-disable-next-line no-console
+      console.warn(`[cors] origine refusée : ${origin}`);
+      return callback(null, false);
     },
     credentials: false,
   }),

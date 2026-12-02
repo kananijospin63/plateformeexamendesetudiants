@@ -77,7 +77,7 @@ export async function loadExtras(attemptId) {
 
 /* ———————————————————————— Authentification ———————————————————————— */
 
-/** Connexion : renvoie l'utilisateur ou null si les identifiants sont faux. */
+/** Connexion : renvoie l'utilisateur, ou null si les identifiants sont faux. */
 export async function authenticate(identifier, password) {
   try {
     const { token, user } = await api.post(
@@ -88,8 +88,12 @@ export async function authenticate(identifier, password) {
     setToken(token);
     await hydrate(user);
     return user;
-  } catch {
-    return null;
+  } catch (error) {
+    /* 401 = identifiants refusés. Toute autre panne (réseau, domaine absent du
+       CORS, 5xx) doit remonter : l'afficher comme « mot de passe incorrect »
+       envoyait l'utilisateur chercher une erreur qui n'existe pas. */
+    if (error?.status === 401) return null;
+    throw error;
   }
 }
 

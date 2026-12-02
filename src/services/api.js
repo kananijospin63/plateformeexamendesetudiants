@@ -58,7 +58,7 @@ async function request(method, path, { body, auth = true } = {}) {
     });
   } catch {
     throw new ApiError(
-      'Serveur injoignable. Vérifiez votre connexion ou que l’API est démarrée.',
+      'Serveur injoignable. Vérifiez votre connexion, ou que l’API est démarrée et que ce domaine est autorisé à l’appeler.',
       0,
     );
   }

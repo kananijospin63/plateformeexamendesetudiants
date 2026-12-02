@@ -258,6 +258,12 @@ comme `/admin/copie/:id`).
    `DATABASE_URL` (pooler) sert à l'application ; `DIRECT_URL` (direct) est nécessaire à
    `prisma db push`.
 
+   Ajoutez **`&connect_timeout=15&connection_limit=5`** à `DATABASE_URL` (dans `.env` comme
+   dans Render). À froid, le compute Neon met 5 à 12 s à répondre : avec le délai par défaut de
+   Prisma (5 s), la première requête après une période d'inactivité échoue en 500. Le
+   `connection_limit` évite par ailleurs d'ouvrir `nb_cpu × 2 + 1` connexions, ce qui sature
+   vite un compute gratuit.
+
 ### 2. API — Render
 
 1. **New → Web Service**, puis relier le dépôt GitHub.
@@ -295,6 +301,24 @@ comme `/admin/copie/:id`).
 
 Neon (schéma + seed) → Render (API, vérifier `/api/health`) → Vercel (front, `VITE_API_URL` vers
 l'URL Render) → ajouter l'URL Vercel dans `CORS_ORIGINS` de Render, puis redéployer l'API.
+
+### 5. Si la connexion échoue une fois en ligne
+
+Le message « Identifiant ou mot de passe incorrect » ne signifie pas forcément que les
+identifiants sont faux : `authenticate()` ne renvoie `null` que sur un **401**. Toute autre
+panne remonte désormais son vrai message.
+
+Le cas le plus fréquent est un **domaine absent de `CORS_ORIGINS`** : le navigateur bloque
+l'appel avant que le serveur ne soit interrogé. Vérifiez l'onglet Network du navigateur, ou :
+
+```bash
+curl -i -X POST https://<api>.onrender.com/api/auth/login \
+  -H "Content-Type: application/json" -H "Origin: https://<front>.vercel.app" \
+  -d '{"identifier":"admin","password":"admin2026"}'
+```
+
+Un en-tête `access-control-allow-origin` absent = origine non autorisée. L'URL doit
+correspondre **au caractère près** (sans slash final, sans `www` ajouté).
 
 ## Structure
 

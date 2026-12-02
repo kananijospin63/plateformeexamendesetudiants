@@ -82,6 +82,15 @@ export default function Login() {
     let found = null;
     try {
       found = await login(values.identifier, values.password);
+    } catch (error) {
+      /* Panne réseau ou domaine non autorisé : le serveur n'a pas répondu,
+         inutile d'accuser les identifiants. */
+      setErrors({
+        form:
+          error?.message ||
+          'Connexion impossible pour le moment. Vérifiez votre connexion puis réessayez.',
+      });
+      return;
     } finally {
       setBusy(false);
     }
