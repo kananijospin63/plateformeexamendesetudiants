@@ -1,0 +1,247 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CheckCircle,
+  Download,
+  FileSpreadsheet,
+  Hourglass,
+  RotateCcw,
+  Send,
+  Undo2,
+} from 'lucide-react';
+import ResultDetail from '../../components/ResultDetail.jsx';
+import AdminExtras from '../../components/AdminExtras.jsx';
+import Avatar from '../../components/Avatar.jsx';
+import ScoreHeadline from '../../components/ScoreHeadline.jsx';
+import PracticalPart from '../../components/PracticalPart.jsx';
+import {
+  PROFILE_FIELDS,
+  getAttempt,
+  getExtras,
+  publishAttempt,
+  resetProfile,
+  unpublishAttempt,
+} from '../../services/storage.js';
+import { getStudentIdentity } from '../../utils/identity.js';
+import { EXAM } from '../../data/questions.js';
+import { formatDate } from '../../utils/scoring.js';
+import { exportResultsExcel, exportStudentPDF } from '../../utils/exports.js';
+
+export default function AdminCopyDetail() {
+  const { attemptId } = useParams();
+  const [attempt, setAttempt] = useState(() => getAttempt(attemptId));
+  const [extras, setExtras] = useState(() => getExtras(attemptId));
+  const [busy, setBusy] = useState(false);
+
+  if (!attempt || attempt.status !== 'submitted') {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-primary/10 bg-white p-8 text-center shadow-sm">
+        <h1 className="font-heading text-lg font-bold text-primary">Copie introuvable</h1>
+        <p className="mt-2 text-sm text-primary/60">
+          Cette copie n’existe pas ou n’a pas encore été soumise.
+        </p>
+        <Link
+          to="/admin"
+          className="mt-5 inline-flex rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+        >
+          Retour au tableau de bord
+        </Link>
+      </div>
+    );
+  }
+
+  const identity = getStudentIdentity(attempt.userId);
+  const published = Boolean(attempt.published);
+  const student = {
+    name: identity.displayName,
+    username: identity.user?.username,
+    email: identity.email,
+    universite: identity.universite,
+    departement: identity.departement,
+    profile: identity.profile,
+  };
+
+  const togglePublication = () => {
+    const message = published
+      ? `Retirer la note publiée de ${identity.displayName} ? Le relevé redeviendra inaccessible.`
+      : `Publier la note de ${identity.displayName} ? L’étudiant pourra consulter son relevé et son corrigé.`;
+    if (!window.confirm(message)) return;
+    setAttempt(published ? unpublishAttempt(attempt.id) : publishAttempt(attempt.id));
+  };
+
+  const handleResetProfile = () => {
+    const message = `Effacer le dossier d’inscription de ${identity.displayName} ? L’étudiant devra saisir à nouveau ses informations. La copie et la note ne sont pas modifiées.`;
+    if (!window.confirm(message)) return;
+    resetProfile(attempt.userId);
+    window.location.reload();
+  };
+
+  const downloadPdf = async () => {
+    setBusy(true);
+    try {
+      await exportStudentPDF({ attempt, student, extras });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadExcel = async () => {
+    setBusy(true);
+    try {
+      await exportResultsExcel({
+        attempts: [attempt],
+        students: [{ ...student, id: attempt.userId }],
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <ScoreHeadline attempt={attempt} practical={extras} />
+
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary/50 hover:text-gold"
+          >
+            <ArrowLeft size={13} /> Tableau de bord
+          </Link>
+          <div className="mt-2 flex items-center gap-3">
+            <Avatar size={44} />
+            <div>
+              <h1 className="font-heading text-2xl font-bold text-primary sm:text-3xl">
+                {identity.displayName}
+              </h1>
+              <p className="text-xs text-primary/50">
+                {identity.user?.username}
+                {identity.email ? ` · ${identity.email}` : ''}
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={togglePublication}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors ${
+              published
+                ? 'border border-primary/15 bg-white text-primary hover:bg-slate-50'
+                : 'bg-gold text-primary hover:bg-amber-400'
+            }`}
+          >
+            {published ? <Undo2 size={15} /> : <Send size={15} />}
+            {published ? 'Retirer la publication' : 'Publier le résultat'}
+          </button>
+          <button
+            type="button"
+            onClick={downloadPdf}
+            disabled={busy}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Download size={15} /> Relevé PDF complet
+          </button>
+          <button
+            type="button"
+            onClick={downloadExcel}
+            disabled={busy}
+            className="inline-flex items-center gap-2 rounded-lg border border-primary/15 bg-white px-4 py-2.5 text-sm font-semibold text-primary hover:bg-slate-50 disabled:opacity-50"
+          >
+            <FileSpreadsheet size={15} /> Excel
+          </button>
+        </div>
+      </header>
+
+      <section className="rounded-xl border border-primary/10 bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-heading text-sm font-bold uppercase tracking-wide text-primary">
+            Dossier d’inscription
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetProfile}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/15 px-3 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-slate-50"
+            >
+              <RotateCcw size={12} /> Réinitialiser le dossier
+            </button>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                published ? 'bg-green-100 text-green-700' : 'bg-gold/20 text-primary'
+              }`}
+            >
+              {published ? <CheckCircle size={12} /> : <Hourglass size={12} />}
+              {published
+                ? `Publié le ${formatDate(attempt.publishedAt)}`
+                : 'En attente de publication'}
+            </span>
+          </div>
+        </div>
+
+        {identity.complete ? (
+          <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {PROFILE_FIELDS.map(({ key, label }) => (
+              <div key={key}>
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-primary/40">
+                  {label}
+                </dt>
+                <dd className="mt-0.5 break-words text-sm font-medium text-primary">
+                  {identity.profile?.[key] || '—'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="mt-3 text-sm text-primary/55">
+            L’étudiant n’a pas encore complété son dossier d’inscription.
+          </p>
+        )}
+      </section>
+
+      {!published && (
+        <p className="flex items-start gap-2 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-xs leading-relaxed text-primary/75">
+          <Hourglass size={15} className="mt-0.5 shrink-0 text-primary" />
+          La note est calculée mais reste invisible pour l’étudiant. Publiez le résultat pour rendre
+          le relevé et le corrigé accessibles depuis son espace.
+        </p>
+      )}
+
+      <AdminExtras attemptId={attempt.id} onChange={setExtras} />
+
+      <div className="flex items-center gap-3">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-gold">
+          I
+        </span>
+        <div>
+          <h2 className="font-heading text-base font-bold text-primary">Partie théorique</h2>
+          <p className="text-xs text-primary/45">
+            Questionnaire à choix multiple — {EXAM.questionCount} questions.
+          </p>
+        </div>
+      </div>
+
+      <ResultDetail attempt={attempt} studentName={identity.displayName} />
+
+      <div className="flex items-center gap-3 pt-2">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-gold">
+          II
+        </span>
+        <div>
+          <h2 className="font-heading text-base font-bold text-primary">Partie pratique</h2>
+          <p className="text-xs text-primary/45">
+            Questions saisies manuellement, chacune avec sa capture d’écran.
+          </p>
+        </div>
+      </div>
+
+      <PracticalPart
+        attemptId={attempt.id}
+        manualResults={extras.manualResults}
+        screenshots={extras.screenshots}
+      />
+    </div>
+  );
+}
