@@ -42,6 +42,19 @@ function fileStamp() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/* Le titre de l'épreuve peut être long : on réduit le corps par demi-point
+   jusqu'à ce qu'il tienne dans la largeur laissée libre par le bloc de droite,
+   plutôt que de le laisser chevaucher la date ou sortir de la page. */
+function fitFontSize(doc, text, maxWidth, startSize, minSize = 9) {
+  let size = startSize;
+  doc.setFontSize(size);
+  while (size > minSize && doc.getTextWidth(text) > maxWidth) {
+    size -= 0.5;
+    doc.setFontSize(size);
+  }
+  return size;
+}
+
 function drawHeader(doc, title, subtitle) {
   const { width } = doc.internal.pageSize;
 
@@ -52,7 +65,7 @@ function drawHeader(doc, title, subtitle) {
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  fitFontSize(doc, title, width - 40 - 180, 16);
   doc.text(title, 40, 40);
 
   doc.setFont('helvetica', 'normal');
@@ -215,7 +228,7 @@ function drawContinuationHeader(doc, subtitle) {
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  fitFontSize(doc, EXAM.title, width - PAGE_MARGIN * 2 - 150, 10, 7);
   doc.text(EXAM.title, PAGE_MARGIN, 25);
 
   doc.setFont('helvetica', 'normal');

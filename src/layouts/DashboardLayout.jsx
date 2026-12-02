@@ -59,7 +59,7 @@ export default function DashboardLayout() {
       <div className="flex h-16 items-center gap-2 border-b border-white/10 px-5">
         <BrandMark size={32} />
         <span className="font-heading text-[11px] font-bold uppercase leading-tight tracking-wide">
-          Programmation <span className="text-gold">&amp;</span> Algorithmique
+          Programmation<span className="text-gold">,</span> Algorithmique et Structures de données
         </span>
       </div>
 
@@ -127,7 +127,7 @@ export default function DashboardLayout() {
         <Link to={isAdmin ? '/admin' : '/etudiant'} className="flex items-center gap-2">
           <BrandMark size={32} />
           <span className="font-heading text-[11px] font-bold uppercase tracking-wide">
-            Prog <span className="text-gold">&amp;</span> Algo
+            Prog<span className="text-gold">,</span> Algo <span className="text-gold">&amp;</span> Structures
           </span>
         </Link>
         <button

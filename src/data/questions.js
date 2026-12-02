@@ -1,4 +1,4 @@
-// Banque de questions de l'examen « Programmation & Algorithmique ».
+// Banque de questions de l'examen « Programmation, Algorithmique et Structures de données ».
 // Une seule bonne réponse par question — 0,2 point par bonne réponse (note sur 5).
 //
 // Remarque sur le corrigé fourni : deux réponses y étaient incohérentes avec l'énoncé.
@@ -8,7 +8,7 @@
 
 export const EXAM = {
   id: 'exam-prog-algo-2026',
-  title: 'Programmation & Algorithmique',
+  title: 'Programmation, Algorithmique et Structures de données',
   subtitle: 'Langage C, algorithmique et structures de données, langage Java',
   durationMinutes: 25,
   questionCount: 25,

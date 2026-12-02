@@ -1,4 +1,4 @@
-# Programmation & Algorithmique — Plateforme d'examens en ligne
+# Programmation, Algorithmique et Structures de données — Plateforme d'examens en ligne
 
 React + Vite + Tailwind CSS 3 + React Router DOM + Lucide React + jsPDF + SheetJS.
 

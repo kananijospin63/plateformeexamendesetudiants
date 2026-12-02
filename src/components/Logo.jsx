@@ -8,8 +8,8 @@ export default function Logo({ compact = false }) {
         <img src="/images/logo.png" alt="" width={28} height={28} className="h-7 w-7 object-contain" />
       </span>
       {!compact && (
-        <span className="font-heading text-sm font-bold uppercase leading-tight tracking-wide text-white sm:text-base">
-          Programmation <span className="text-gold">&amp;</span> Algorithmique
+        <span className="hidden max-w-[15rem] font-heading text-sm font-bold uppercase leading-tight tracking-wide text-white sm:block lg:max-w-none lg:text-base">
+          Programmation<span className="text-gold">,</span> Algorithmique et Structures de données
         </span>
       )}
     </Link>

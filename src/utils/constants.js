@@ -1,4 +1,4 @@
-export const SITE_NAME = 'Programmation & Algorithmique';
+export const SITE_NAME = 'Programmation, Algorithmique et Structures de données';
 
 // Liens publics : uniquement Accueil et Contact.
 // La connexion est accessible via l'icône utilisateur de la Navbar.

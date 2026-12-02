@@ -85,7 +85,7 @@ export default function Home() {
               Plateforme d’examens en ligne
             </span>
             <h1 className="mt-6 animate-slide-up font-heading text-4xl font-extrabold leading-tight sm:text-5xl">
-              Programmation <span className="text-gold">&amp;</span> Algorithmique
+              Programmation<span className="text-gold">,</span> Algorithmique et Structures de données
             </h1>
             <p className="mt-5 max-w-xl animate-fade-in text-base leading-relaxed text-white/75">
               Passez vos épreuves de programmation dans un environnement unique&nbsp;: 25 questions
