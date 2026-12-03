@@ -31,8 +31,27 @@ model User {
   role      Role     @default(student)
   createdAt DateTime @default(now())
 
-  profile  Profile?
-  attempts Attempt[]
+  profile    Profile?
+  attempts   Attempt[]
+  coursework Coursework?
+}
+
+/// Travail pratique (TP) déposé en PDF par l'administration, annoté au crayon
+/// dans l'application puis noté sur 10.
+model Coursework {
+  id          String   @id
+  userId      String   @unique
+  fileName    String
+  mimeType    String   @default("application/pdf")
+  sizeBytes   Int
+  data        Bytes
+  annotations Json     @default("[]")
+  score       Float?
+  gradedAt    BigInt?
+  uploadedAt  BigInt
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// Dossier d'inscription saisi par l'étudiant avant l'épreuve.

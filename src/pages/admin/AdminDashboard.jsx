@@ -18,14 +18,16 @@ import {
 import { EXAM, PARTS } from '../../data/questions.js';
 import {
   listAttempts,
+  listCoursework,
   listStudents,
+  getCoursework,
   publishAttempt,
   resetUserAttempts,
   unpublishAttempt,
 } from '../../services/storage.js';
 import { getStudentIdentity } from '../../utils/identity.js';
 import { exportRelevePDF, exportResultsExcel } from '../../utils/exports.js';
-import { formatDate, formatDuration, formatScore } from '../../utils/scoring.js';
+import { formatDate, formatDuration, formatMark, formatScore, gradeCourse } from '../../utils/scoring.js';
 import Avatar from '../../components/Avatar.jsx';
 
 function StatCard({ icon: Icon, label, value, hint }) {
@@ -106,6 +108,9 @@ export default function AdminDashboard() {
   const downloadExcel = async () => {
     setBusy(true);
     try {
+      const courseworkByUser = Object.fromEntries(
+        listCoursework().map((item) => [item.userId, item]),
+      );
       await exportResultsExcel({
         attempts,
         students: STUDENTS.map((student) => {
@@ -118,6 +123,7 @@ export default function AdminDashboard() {
             departement: identity.departement,
           };
         }),
+        courseworkByUser,
       });
     } finally {
       setBusy(false);
@@ -180,8 +186,8 @@ export default function AdminDashboard() {
         />
         <StatCard
           icon={Award}
-          label="Moyenne publiée"
-          value={`${formatScore(average)} / 5`}
+          label="Moyenne de l’examen"
+          value={`${formatScore(average)} / ${EXAM.maxScore}`}
           hint={`${published.length} note(s) publiée(s)`}
         />
       </div>
@@ -233,6 +239,10 @@ export default function AdminDashboard() {
                 const isSubmitted = attempt?.status === 'submitted';
                 const inProgress = attempt?.status === 'in_progress';
                 const isPublished = Boolean(attempt?.published);
+                const course = gradeCourse({
+                  attempt,
+                  coursework: getCoursework(student.id),
+                });
 
                 return (
                   <tr key={student.id} className="align-top hover:bg-slate-50/50">
@@ -294,8 +304,11 @@ export default function AdminDashboard() {
                     <td className="px-4 py-4 text-center">
                       {isSubmitted ? (
                         <span className="whitespace-nowrap font-heading text-base font-bold text-primary">
-                          {formatScore(attempt.score)}
-                          <span className="text-[11px] font-medium text-primary/40"> / 5</span>
+                          {course.total == null ? '—' : formatMark(course.total)}
+                          <span className="text-[11px] font-medium text-primary/40"> / 20</span>
+                          <span className="mt-0.5 block text-[10px] font-normal text-primary/40">
+                            examen {formatScore(attempt.score)} / {EXAM.maxScore}
+                          </span>
                         </span>
                       ) : (
                         <span className="text-primary/30">—</span>

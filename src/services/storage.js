@@ -9,7 +9,7 @@
  * Le cache ne contient jamais de secret : le token JWT vit dans api.js.
  */
 import { EXAM } from '../data/questions.js';
-import { api, getToken, setToken } from './api.js';
+import { api, fetchBinary, getToken, setToken } from './api.js';
 
 const EXAM_DURATION_MS = EXAM.durationMinutes * 60 * 1000;
 
@@ -21,6 +21,7 @@ const cache = {
   attempts: [], // toutes les copies visibles pour l'utilisateur
   extras: {}, // attemptId -> { manualResults, screenshots }
   users: [], // liste des comptes (admin)
+  coursework: {}, // userId -> TP (métadonnées, annotations, note)
 };
 
 export function resetCache() {
@@ -29,6 +30,7 @@ export function resetCache() {
   cache.attempts = [];
   cache.extras = {};
   cache.users = [];
+  cache.coursework = {};
 }
 
 /** Charge les données du rôle connecté. À appeler après login et au démarrage. */
@@ -38,21 +40,29 @@ export async function hydrate(user) {
   if (!user) return;
 
   if (user.role === 'admin') {
-    const [attemptsRes, profilesRes, usersRes] = await Promise.all([
+    const [attemptsRes, profilesRes, usersRes, courseworkRes] = await Promise.all([
       api.get('/api/attempts'),
       api.get('/api/profiles'),
       api.get('/api/users'),
+      api.get('/api/coursework'),
     ]);
     cache.attempts = attemptsRes.attempts || [];
     cache.profiles = profilesRes.profiles || {};
     cache.users = usersRes.users || [];
+    (courseworkRes.courseworks || []).forEach((item) => {
+      cache.coursework[item.userId] = item;
+    });
     return;
   }
 
-  const [mine, profile] = await Promise.all([
+  const [mine, profile, courseworkRes] = await Promise.all([
     api.get('/api/attempts/mine'),
     api.get(`/api/profiles/${user.id}`),
+    api.get('/api/coursework'),
   ]);
+  (courseworkRes.courseworks || []).forEach((item) => {
+    cache.coursework[item.userId] = item;
+  });
   cache.attempts = mine.attempt ? [mine.attempt] : [];
   if (mine.attempt) {
     cache.extras[mine.attempt.id] = {
@@ -363,4 +373,71 @@ export function findUserById(id) {
 
 export function listStudents() {
   return cache.users.filter((user) => user.role === 'student');
+}
+
+/* ————————————————— Travaux pratiques (TP) ————————————————— */
+
+export function listCoursework() {
+  return Object.values(cache.coursework);
+}
+
+export function getCoursework(userId) {
+  return cache.coursework[userId] ?? null;
+}
+
+function storeCoursework(coursework) {
+  if (!coursework) return null;
+  cache.coursework[coursework.userId] = coursework;
+  return coursework;
+}
+
+/** Relit la liste des TP (après un dépôt fait dans un autre onglet, par exemple). */
+export async function reloadCoursework() {
+  const { courseworks } = await api.get('/api/coursework');
+  (courseworks || []).forEach((item) => {
+    cache.coursework[item.userId] = item;
+  });
+  return listCoursework();
+}
+
+/** Lit un fichier local en data URL (base64) pour l'envoyer à l'API. */
+export function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Lecture du fichier impossible.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Dépose (ou remplace) le PDF du TP d'un étudiant. */
+export async function uploadCoursework(userId, file) {
+  const dataUrl = await readFileAsDataUrl(file);
+  const { coursework } = await api.put(`/api/coursework/${userId}`, {
+    fileName: file.name,
+    dataUrl,
+  });
+  return storeCoursework(coursework);
+}
+
+/** Enregistre les traits du crayon (et les gommages). */
+export async function saveCourseworkAnnotations(userId, annotations) {
+  const { coursework } = await api.patch(`/api/coursework/${userId}`, { annotations });
+  return storeCoursework(coursework);
+}
+
+/** Note du TP sur 10 ; `null` efface la note. */
+export async function setCourseworkScore(userId, score) {
+  const { coursework } = await api.patch(`/api/coursework/${userId}`, { score });
+  return storeCoursework(coursework);
+}
+
+export async function removeCoursework(userId) {
+  await api.del(`/api/coursework/${userId}`);
+  delete cache.coursework[userId];
+}
+
+/** Le PDF lui-même, en ArrayBuffer (pour le rendu pdf.js). */
+export function fetchCourseworkPdf(userId) {
+  return fetchBinary(`/api/coursework/${userId}/file`);
 }

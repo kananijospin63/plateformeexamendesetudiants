@@ -3,6 +3,7 @@ import { NavLink, Link, Outlet, useNavigate } from 'react-router-dom';
 import {
   ClipboardList,
   FileText,
+  FileUp,
   IdCard,
   LayoutDashboard,
   LogOut,
@@ -27,6 +28,7 @@ const ADMIN_NAV = [
   { to: '/admin', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
   { to: '/admin/corrige', label: 'Corrigé officiel', icon: ShieldCheck },
   { to: '/admin/copies', label: 'Copies des étudiants', icon: ClipboardList },
+  { to: '/admin/tp', label: 'Travaux pratiques', icon: FileUp },
 ];
 
 function BrandMark({ size = 32 }) {

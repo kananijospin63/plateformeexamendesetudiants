@@ -14,6 +14,8 @@ import AdminDashboard from '../pages/admin/AdminDashboard.jsx';
 import AdminCorrige from '../pages/admin/AdminCorrige.jsx';
 import AdminCopies from '../pages/admin/AdminCopies.jsx';
 import AdminCopyDetail from '../pages/admin/AdminCopyDetail.jsx';
+import AdminCoursework from '../pages/admin/AdminCoursework.jsx';
+import AdminCourseworkDetail from '../pages/admin/AdminCourseworkDetail.jsx';
 
 export default function AppRoutes() {
   return (
@@ -51,6 +53,8 @@ export default function AppRoutes() {
         <Route path="corrige" element={<AdminCorrige />} />
         <Route path="copies" element={<AdminCopies />} />
         <Route path="copie/:attemptId" element={<AdminCopyDetail />} />
+        <Route path="tp" element={<AdminCoursework />} />
+        <Route path="tp/:userId" element={<AdminCourseworkDetail />} />
       </Route>
     </Routes>
   );

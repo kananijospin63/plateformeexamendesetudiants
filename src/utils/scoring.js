@@ -106,6 +106,38 @@ export function gradeOverall({ attempt, practical } = {}) {
   };
 }
 
+/** Note du TP : le travail pratique est noté sur 10. */
+export const TP_MAX = 10;
+
+/** Note du cours : la somme est ramenée sur 20. */
+export const COURSE_MAX = 20;
+
+/**
+ * Note du cours sur 20 : travail pratique sur 10 + examen ramené sur 10.
+ * L'examen est noté sur `EXAM.maxScore` (5) : il compte pour la moitié du cours,
+ * le TP pour l'autre moitié.
+ */
+export function gradeCourse({ attempt, coursework } = {}) {
+  const submitted = attempt?.status === 'submitted';
+  const examRaw = submitted && Number.isFinite(attempt.score) ? round2(attempt.score) : null;
+  const examMax = EXAM.maxScore;
+  const examOn10 = examRaw == null ? null : round2((examRaw / examMax) * 10);
+  const tp = Number.isFinite(coursework?.score) ? round2(coursework.score) : null;
+  const total = tp != null && examOn10 != null ? round2(tp + examOn10) : null;
+
+  return {
+    examRaw,
+    examMax,
+    examOn10,
+    examMaxOn10: 10,
+    tp,
+    tpMax: TP_MAX,
+    total,
+    totalMax: COURSE_MAX,
+    complete: total != null,
+  };
+}
+
 /** « 7,5 » — une décimale, virgule française. */
 export function formatMark(value) {
   if (value == null || Number.isNaN(Number(value))) return '—';

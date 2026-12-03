@@ -230,6 +230,95 @@ const run = async () => {
   check('comptes listés pour l’admin', users.status === 200 && users.json?.users?.length >= 3);
   check('comptes sans hash de mot de passe', users.json?.users?.every((u) => !('passwordHash' in u)));
 
+  /* ——— Travail pratique (TP) ——— */
+  console.log('\nTravail pratique');
+  /* PDF minimal : le serveur ne vérifie que la signature %PDF-. */
+  const pdfDataUrl = `data:application/pdf;base64,${Buffer.from(
+    '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+  ).toString('base64')}`;
+
+  /* Partir d'un état propre : un TP laissé par une exécution précédente
+     fausserait l'assertion « note vide au dépôt ». */
+  await call('DELETE', `/api/coursework/${user.id}`, { token: adminToken });
+
+  const upload = await call('PUT', `/api/coursework/${user.id}`, {
+    token: adminToken,
+    body: { fileName: 'tp-test.pdf', dataUrl: pdfDataUrl },
+  });
+  check('dépôt du TP par l’admin → 201', upload.status === 201, `reçu ${upload.status}`);
+  check(
+    'métadonnées sans le binaire',
+    upload.json?.coursework && !('data' in upload.json.coursework),
+  );
+  check('note du TP vide au dépôt', upload.json?.coursework?.score === null);
+
+  const meta = await call('GET', `/api/coursework/${user.id}`, { token });
+  check('l’étudiant voit son TP → 200', meta.status === 200 && !!meta.json?.coursework);
+
+  const fileRes = await fetch(`${BASE}/api/coursework/${user.id}/file`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const fileBuffer = Buffer.from(await fileRes.arrayBuffer());
+  check(
+    'l’étudiant télécharge son PDF',
+    fileRes.status === 200 && fileBuffer.subarray(0, 5).toString('latin1') === '%PDF-',
+    `reçu ${fileRes.status}`,
+  );
+
+  const studentUpload = await call('PUT', `/api/coursework/${user.id}`, {
+    token,
+    body: { fileName: 'triche.pdf', dataUrl: pdfDataUrl },
+  });
+  check('dépôt refusé à l’étudiant → 403', studentUpload.status === 403, `reçu ${studentUpload.status}`);
+
+  const graded = await call('PATCH', `/api/coursework/${user.id}`, {
+    token: adminToken,
+    body: {
+      annotations: [{ page: 1, color: '#dc2626', width: 2.5, points: [[0.2, 0.3], [0.4, 0.5]] }],
+      score: 7.5,
+    },
+  });
+  check(
+    'annotation + note 7,5 → 200',
+    graded.status === 200 &&
+      graded.json?.coursework?.score === 7.5 &&
+      graded.json?.coursework?.annotations?.length === 1,
+  );
+
+  const tooHigh = await call('PATCH', `/api/coursework/${user.id}`, {
+    token: adminToken,
+    body: { score: 11 },
+  });
+  check('note du TP > 10 refusée → 400', tooHigh.status === 400, `reçu ${tooHigh.status}`);
+
+  const replaced = await call('PUT', `/api/coursework/${user.id}`, {
+    token: adminToken,
+    body: { fileName: 'tp-corrige.pdf', dataUrl: pdfDataUrl },
+  });
+  check(
+    'remplacer le PDF conserve la note',
+    replaced.status === 201 && replaced.json?.coursework?.score === 7.5,
+    `reçu ${replaced.status}`,
+  );
+  check(
+    'remplacer le PDF remet les annotations à zéro',
+    replaced.json?.coursework?.annotations?.length === 0,
+  );
+
+  const notPdf = await call('PUT', `/api/coursework/${user.id}`, {
+    token: adminToken,
+    body: {
+      fileName: 'faux.pdf',
+      dataUrl: `data:application/pdf;base64,${Buffer.from('bonjour').toString('base64')}`,
+    },
+  });
+  check('fichier non-PDF refusé → 400', notPdf.status === 400, `reçu ${notPdf.status}`);
+
+  const removed = await call('DELETE', `/api/coursework/${user.id}`, { token: adminToken });
+  check('suppression du TP → 204', removed.status === 204, `reçu ${removed.status}`);
+  const gone = await call('GET', `/api/coursework/${user.id}`, { token: adminToken });
+  check('TP supprimé → plus de métadonnées', gone.json?.coursework === null);
+
   /* ——— Réset ——— */
   console.log('\nRéset');
   const delProfile = await call('DELETE', `/api/profiles/${user.id}`, { token });

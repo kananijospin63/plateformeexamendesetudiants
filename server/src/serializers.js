@@ -81,3 +81,20 @@ export function serializeAttempt(attempt, { withExtras = false } = {}) {
   const screenshots = (attempt.screenshots || []).map(serializeScreenshot);
   return { ...base, manualResults, screenshots };
 }
+
+/** Travail pratique : métadonnées seules, le PDF n'est jamais sérialisé ici. */
+export function serializeCoursework(coursework) {
+  if (!coursework) return null;
+  return {
+    id: coursework.id,
+    userId: coursework.userId,
+    fileName: coursework.fileName,
+    mimeType: coursework.mimeType,
+    sizeBytes: coursework.sizeBytes,
+    annotations: Array.isArray(coursework.annotations) ? coursework.annotations : [],
+    score: coursework.score ?? null,
+    gradedAt: ms(coursework.gradedAt),
+    uploadedAt: ms(coursework.uploadedAt),
+    updatedAt: ms(coursework.updatedAt),
+  };
+}

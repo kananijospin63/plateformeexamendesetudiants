@@ -35,6 +35,8 @@ npm run test:api # test de bout en bout de l'API
 | `/admin` | administrateur | Suivi de l'épreuve, exports PDF/Excel |
 | `/admin/copies` | administrateur | Historique des copies |
 | `/admin/copie/:id` | administrateur | Détail d'une copie |
+| `/admin/tp` | administrateur | Travaux pratiques : dépôt des PDF, notes du TP, total du cours |
+| `/admin/tp/:userId` | administrateur | Correction du TP au crayon / à la gomme, note sur 10 |
 | `/admin/corrige` | administrateur | Corrigé officiel des 25 questions |
 
 Les routes `/etudiant/*` et `/admin/*` sont protégées par `ProtectedRoute` (session + rôle).
@@ -103,30 +105,57 @@ Les réponses retenues sont **côté serveur**, dans la table `ANSWER_KEY`
 Le **relevé individuel** (`/admin/copie/:id` → « Relevé PDF complet ») est organisé en **deux parties** :
 
 1. **Informations de l'étudiant** : nom, post-nom, prénom, adresse mail, université ou institut, département.
-2. **Note générale sur 10** : bandeau en haut de page — théorie + pratique ramenées sur 10
-   (`note générale = (théorie + pratique) × 10 / (barème théorique + barème pratique)`).
+2. **Note du cours sur 20** : bandeau en haut de page — examen ramené sur 10 + TP sur 10.
 3. **Partie théorique** : bannière `PARTIE I`, questions répondues, questions échouées, sans réponse,
    temps utilisé, date de soumission, note sur 5, puis le **détail des 25 questions** (réponse de
    l'étudiant, bonne réponse, résultat **« Reçu » / « Échec »**).
 4. **Partie pratique** (nouvelle page) : bannière `PARTIE II`, puis **chaque question saisie
    manuellement avec sa note et la capture d'écran correspondante**.
-5. **Synthèse** : théorie, pratique, note générale sur 10.
+5. **Synthèse** : examen (sur 10), TP (sur 10), total du cours sur 20.
 
 Les bibliothèques sont chargées dynamiquement : elles ne sont téléchargées qu'au premier export.
 
-## Note générale sur 10
+## Note du cours sur 20
 
-Le bandeau **« Note générale »** (`src/components/ScoreHeadline.jsx`) s'affiche en grand tout en
+Le bandeau **« Note du cours »** (`src/components/ScoreHeadline.jsx`) s'affiche en grand tout en
 haut du relevé, côté étudiant comme côté administrateur.
 
-- **Partie théorique** : la note automatique du questionnaire, sur 5.
-- **Partie pratique** : la somme des notes saisies à la main, sur le barème cumulé de ces notes.
-- **Note générale** : `(théorie + pratique) × 10 / (5 + barème pratique)`.
+- **Examen** : la note automatique du questionnaire, sur 5, **ramenée sur 10** (`note × 2`).
+- **TP** : la note du travail pratique déposée par l'administrateur, **sur 10**.
+- **Total du cours** : `examen (sur 10) + TP (sur 10) = total sur 20`.
 
-Une note manuelle s'écrit `valeur / barème` (par exemple `1,5 / 2`). Une note **sans barème** est
-comptée sur elle-même (`1,5` → `1,5 / 1,5`) : le barème est calé sur la note saisie. Une saisie
-invalide (`15 / 2`, `abc`) est refusée à la saisie. Tant qu'aucune note pratique chiffrée n'existe,
-la note générale reste affichée « — » : le total théorique seul ne suffit pas à la calculer.
+Tant que l'une des deux notes manque, le bandeau affiche « — » : il faut à la fois une copie
+d'examen soumise et un TP noté pour obtenir le total.
+
+## Travaux pratiques (TP)
+
+L'administrateur dépose le PDF du travail pratique d'un étudiant, le corrige directement dans le
+navigateur, puis saisit la note du TP sur 10.
+
+- **Dépôt** : `/admin/tp` → « Déposer un PDF » pour chaque étudiant (PDF uniquement, 10 Mo max.).
+  Un nouveau dépôt remplace l'ancien et efface les annotations.
+- **Correction** : `/admin/tp/:userId` affiche le PDF page par page. Outils disponibles :
+  **crayon** (quatre couleurs, épaisseur réglable), **gomme** (retire le trait touché),
+  **annuler**, **tout effacer**. Les traits sont enregistrés en coordonnées normalisées (0–1) par
+  page, donc ils restent alignés quelle que soit la taille d'affichage.
+- **Note** : champ « Note du TP » sur 10 (décimales acceptées), enregistré avec les annotations.
+- **Côté étudiant** : une fois le relevé publié, l'étudiant voit le TP corrigé en lecture seule.
+
+Le PDF est stocké en **bytea** dans la table `Coursework` (une ligne par étudiant), les annotations
+en `jsonb`. Le corps du PDF n'est jamais renvoyé dans les listes : seul
+`GET /api/coursework/:userId/file` le sert, en `application/pdf`.
+
+| Méthode | Route | Accès |
+|---|---|---|
+| `GET` | `/api/coursework` | admin : tous les TP · étudiant : le sien |
+| `GET` | `/api/coursework/:userId` | métadonnées (nom, taille, note, annotations) |
+| `GET` | `/api/coursework/:userId/file` | le PDF |
+| `PUT` | `/api/coursework/:userId` | admin — dépôt (data URL base64) |
+| `PATCH` | `/api/coursework/:userId` | admin — annotations et/ou note |
+| `DELETE` | `/api/coursework/:userId` | admin — suppression |
+
+Le module `pdfjs-dist` n'est chargé qu'à l'ouverture d'un TP : il est découpé dans un chunk séparé
+et n'alourdit pas le bundle principal.
 
 ## Réinitialisation du dossier d'inscription
 
@@ -191,6 +220,7 @@ Les données vivent dans **PostgreSQL (Neon)**, accessible uniquement via l'API 
 | `Attempt` | copie d'examen (réponses JSON, statut, note, publication, horodatages) |
 | `ManualResult` | note pratique saisie à la main |
 | `Screenshot` | capture d'écran en base64 |
+| `Coursework` | TP : PDF en bytea, annotations `jsonb`, note sur 10 |
 
 ### Frontend ↔ API
 

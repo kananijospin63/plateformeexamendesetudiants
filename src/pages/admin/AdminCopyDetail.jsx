@@ -5,7 +5,9 @@ import {
   CheckCircle,
   Download,
   FileSpreadsheet,
+  FileUp,
   Hourglass,
+  Pencil,
   RotateCcw,
   Send,
   Undo2,
@@ -18,6 +20,7 @@ import PracticalPart from '../../components/PracticalPart.jsx';
 import {
   PROFILE_FIELDS,
   getAttempt,
+  getCoursework,
   getExtras,
   loadExtras,
   publishAttempt,
@@ -26,7 +29,7 @@ import {
 } from '../../services/storage.js';
 import { getStudentIdentity } from '../../utils/identity.js';
 import { EXAM } from '../../data/questions.js';
-import { formatDate } from '../../utils/scoring.js';
+import { formatDate, formatMark } from '../../utils/scoring.js';
 import { exportResultsExcel, exportStudentPDF } from '../../utils/exports.js';
 
 export default function AdminCopyDetail() {
@@ -69,6 +72,7 @@ export default function AdminCopyDetail() {
   }
 
   const identity = getStudentIdentity(attempt.userId);
+  const coursework = getCoursework(attempt.userId);
   const published = Boolean(attempt.published);
   const student = {
     name: identity.displayName,
@@ -108,7 +112,7 @@ export default function AdminCopyDetail() {
   const downloadPdf = async () => {
     setBusy(true);
     try {
-      await exportStudentPDF({ attempt, student, extras });
+      await exportStudentPDF({ attempt, student, extras, coursework });
     } finally {
       setBusy(false);
     }
@@ -120,6 +124,7 @@ export default function AdminCopyDetail() {
       await exportResultsExcel({
         attempts: [attempt],
         students: [{ ...student, id: attempt.userId }],
+        courseworkByUser: coursework ? { [attempt.userId]: coursework } : {},
       });
     } finally {
       setBusy(false);
@@ -128,7 +133,7 @@ export default function AdminCopyDetail() {
 
   return (
     <div className="space-y-6">
-      <ScoreHeadline attempt={attempt} practical={extras} />
+      <ScoreHeadline attempt={attempt} coursework={coursework} />
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -236,6 +241,38 @@ export default function AdminCopyDetail() {
           le relevé et le corrigé accessibles depuis son espace.
         </p>
       )}
+
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/10 bg-white p-5 shadow-sm">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/5 text-primary/50">
+            <FileUp size={18} />
+          </span>
+          <div>
+            <h2 className="font-heading text-sm font-bold uppercase tracking-wide text-primary">
+              Travail pratique (TP)
+            </h2>
+            {coursework ? (
+              <p className="mt-1 text-xs text-primary/55">
+                {coursework.fileName} ·{' '}
+                <span className="font-semibold text-primary">
+                  {coursework.score == null ? 'non noté' : `${formatMark(coursework.score)} / 10`}
+                </span>
+                {` · ${coursework.annotations?.length || 0} trait(s) de correction`}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-primary/55">
+                Aucun PDF déposé — la note du cours sur 20 reste incomplète.
+              </p>
+            )}
+          </div>
+        </div>
+        <Link
+          to={`/admin/tp/${attempt.userId}`}
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+        >
+          <Pencil size={15} /> {coursework ? 'Corriger le TP' : 'Déposer le TP'}
+        </Link>
+      </section>
 
       <AdminExtras attemptId={attempt.id} onChange={setExtras} />
 

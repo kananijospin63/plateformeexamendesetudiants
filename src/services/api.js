@@ -99,3 +99,34 @@ export const api = {
   patch: (path, body, options) => request('PATCH', path, { ...options, body }),
   del: (path, options) => request('DELETE', path, options),
 };
+
+/** Récupère une réponse binaire (PDF du TP) en conservant l'authentification. */
+export async function fetchBinary(path) {
+  const token = getToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { headers });
+  } catch {
+    throw new ApiError('Serveur injoignable.', 0);
+  }
+
+  if (response.status === 401) {
+    setToken(null);
+    onUnauthorized?.();
+    throw new ApiError('Session expirée, reconnectez-vous.', 401);
+  }
+  if (!response.ok) {
+    let message = `Erreur du serveur (${response.status}).`;
+    try {
+      const payload = await response.json();
+      if (payload?.error) message = payload.error;
+    } catch {
+      /* réponse non JSON : on garde le message générique */
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  return response.arrayBuffer();
+}

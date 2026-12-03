@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Download,
   FileSpreadsheet,
   Hourglass,
+  Loader2,
   Send,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.js';
@@ -16,10 +17,13 @@ import ResultDetail from '../../components/ResultDetail.jsx';
 import ScoreHeadline from '../../components/ScoreHeadline.jsx';
 import PracticalPart from '../../components/PracticalPart.jsx';
 import { EXAM } from '../../data/questions.js';
-import { getAttemptForUser, getExtras } from '../../services/storage.js';
+import { getAttemptForUser, getCoursework, getExtras } from '../../services/storage.js';
 import { getStudentIdentity } from '../../utils/identity.js';
-import { formatDate } from '../../utils/scoring.js';
+import { formatDate, formatMark } from '../../utils/scoring.js';
 import { exportResultsExcel, exportStudentPDF } from '../../utils/exports.js';
+
+/* pdf.js n'est chargé que si l'étudiant ouvre son TP corrigé. */
+const PdfAnnotator = lazy(() => import('../../components/PdfAnnotator.jsx'));
 
 function TimelineStep({ done, current, last = false, title, text }) {
   return (
@@ -55,7 +59,9 @@ export default function StudentResult() {
   const submitted = attempt && attempt.status === 'submitted' ? attempt : null;
   const published = Boolean(submitted?.published);
   const practical = submitted ? getExtras(submitted.id) : { manualResults: [], screenshots: [] };
+  const coursework = getCoursework(user.id);
   const [busy, setBusy] = useState(false);
+  const [showTp, setShowTp] = useState(false);
 
   if (!submitted) {
     return (
@@ -171,6 +177,7 @@ export default function StudentResult() {
           profile: identity.profile,
         },
         extras,
+        coursework,
       });
     } finally {
       setBusy(false);
@@ -183,6 +190,7 @@ export default function StudentResult() {
       await exportResultsExcel({
         attempts: [submitted],
         students: [{ id: user.id, name: identity.displayName, email: identity.email }],
+        courseworkByUser: coursework ? { [user.id]: coursework } : {},
       });
     } finally {
       setBusy(false);
@@ -191,7 +199,7 @@ export default function StudentResult() {
 
   return (
     <div className="space-y-6">
-      <ScoreHeadline attempt={submitted} practical={practical} />
+      <ScoreHeadline attempt={submitted} coursework={coursework} />
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -266,6 +274,60 @@ export default function StudentResult() {
       </div>
 
       <PracticalPart attemptId={submitted.id} manualResults={practical.manualResults} screenshots={practical.screenshots} />
+
+      <div className="flex items-center gap-3 pt-2">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-gold">
+          III
+        </span>
+        <div>
+          <h2 className="font-heading text-base font-bold text-primary">Travail pratique (TP)</h2>
+          <p className="text-xs text-primary/45">
+            {coursework
+              ? 'Votre TP corrigé et annoté par l’administration.'
+              : 'Aucun travail pratique déposé pour votre compte.'}
+          </p>
+        </div>
+      </div>
+
+      {coursework ? (
+        <section className="rounded-xl border border-primary/10 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-primary">{coursework.fileName}</p>
+              <p className="mt-1 text-xs text-primary/50">
+                Note du TP :{' '}
+                <span className="font-bold text-primary">
+                  {coursework.score == null ? 'en attente' : `${formatMark(coursework.score)} / 10`}
+                </span>
+                {coursework.annotations?.length
+                  ? ` · ${coursework.annotations.length} annotation(s)`
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTp((value) => !value)}
+              className="inline-flex items-center gap-2 rounded-lg border border-primary/15 px-4 py-2 text-sm font-semibold text-primary hover:bg-slate-50"
+            >
+              {showTp ? 'Masquer le TP' : 'Afficher mon TP corrigé'}
+            </button>
+          </div>
+
+          {showTp && (
+            <div className="mt-4">
+              <Suspense
+                fallback={
+                  <p className="flex items-center gap-2 py-6 text-sm text-primary/50">
+                    <Loader2 size={16} className="animate-spin" /> Chargement du lecteur PDF…
+                  </p>
+                }
+              >
+                <PdfAnnotator userId={user.id} annotations={coursework.annotations} readOnly />
+              </Suspense>
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

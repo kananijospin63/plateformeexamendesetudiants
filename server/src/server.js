@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.js';
 import profileRoutes, { usersRouter } from './routes/profiles.js';
 import attemptRoutes from './routes/attempts.js';
 import extrasRoutes from './routes/extras.js';
+import courseworkRoutes from './routes/coursework.js';
 
 const app = express();
 
@@ -29,8 +30,9 @@ app.use(
   }),
 );
 
-/* Les captures sont envoyées en base64 : on relève la limite du body parser. */
-app.use(express.json({ limit: '6mb' }));
+/* Les captures et les TP sont envoyés en base64 : on relève la limite du body
+   parser (10 Mo de PDF ≈ 13,4 Mo une fois encodé). */
+app.use(express.json({ limit: '16mb' }));
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -46,6 +48,7 @@ app.use('/api/profiles', profileRoutes);
 app.use('/api/users', usersRouter);
 app.use('/api/attempts', attemptRoutes);
 app.use('/api/extras', extrasRoutes);
+app.use('/api/coursework', courseworkRoutes);
 
 app.use((_req, res) => res.status(404).json({ error: 'Route inconnue.' }));
 

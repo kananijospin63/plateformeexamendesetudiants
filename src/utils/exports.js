@@ -7,7 +7,7 @@ import {
   formatMark,
   formatScore,
   gradeAnswers,
-  gradeOverall,
+  gradeCourse,
   parseMark,
 } from './scoring.js';
 
@@ -142,7 +142,7 @@ export async function exportRelevePDF({ attempts, students }) {
 
   autoTable(doc, {
     startY: 128,
-    head: [['Étudiant', 'E-mail', 'Statut', 'Soumission', 'Temps', 'Bonnes réponses', 'Note']],
+    head: [['Étudiant', 'E-mail', 'Statut', 'Soumission', 'Temps', 'Bonnes réponses', `Examen / ${EXAM.maxScore}`]],
     body: rows,
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 6, textColor: NAVY },
@@ -259,8 +259,8 @@ function sectionHeading(doc, text, y, subtitle) {
   return top + 8;
 }
 
-/** Bandeau « note générale sur 10 » en haut du relevé. */
-function drawOverallScore(doc, overall, y, correctCount = 0) {
+/** Bandeau « note du cours sur 20 » en haut du relevé. */
+function drawOverallScore(doc, course, y, correctCount = 0) {
   const { width } = doc.internal.pageSize;
   const x = PAGE_MARGIN;
   const w = width - PAGE_MARGIN * 2;
@@ -272,12 +272,12 @@ function drawOverallScore(doc, overall, y, correctCount = 0) {
   doc.setFillColor(...GOLD);
   doc.rect(x, y, 5, h, 'F');
 
-  const label = overall.scale10 == null ? '—' : formatMark(overall.scale10);
+  const label = course.total == null ? '—' : formatMark(course.total);
 
   doc.setTextColor(...NAVY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text('NOTE GÉNÉRALE', x + 22, y + 20);
+  doc.text('NOTE DU COURS', x + 22, y + 20);
 
   doc.setFontSize(38);
   doc.setTextColor(...NAVY);
@@ -285,19 +285,19 @@ function drawOverallScore(doc, overall, y, correctCount = 0) {
   const labelWidth = doc.getTextWidth(label);
   doc.setFontSize(13);
   doc.setTextColor(...GREY);
-  doc.text('/ 10', x + 30 + labelWidth, y + 62);
+  doc.text(`/ ${course.totalMax}`, x + 30 + labelWidth, y + 62);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...GREY);
   doc.text(
-    overall.scale10 == null
-      ? 'Ajoutez des notes manuelles pour obtenir la note générale sur 10.'
-      : `Théorie ${formatScore(overall.theoretical)}/${overall.theoreticalMax}  +  Pratique ${formatMark(
-          overall.practicalObtained,
-        )}/${formatMark(overall.practicalMax)}  =  ${formatMark(overall.grandTotal)}/${formatMark(
-          overall.totalMax,
-        )}`,
+    course.total == null
+      ? 'Le total sur 20 demande la note du TP et une copie d’examen déposée.'
+      : `TP ${formatMark(course.tp)}/${course.tpMax}  +  Examen ${formatScore(course.examRaw)}/${
+          course.examMax
+        } (ramené sur 10 : ${formatMark(course.examOn10)})  =  ${formatMark(
+          course.total,
+        )}/${course.totalMax}`,
     x + 22,
     y + 78,
   );
@@ -307,19 +307,17 @@ function drawOverallScore(doc, overall, y, correctCount = 0) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...NAVY);
-  doc.text('Partie théorique', rightX, y + 30);
-  doc.text('Partie pratique', rightX, y + 62);
+  doc.text('Examen', rightX, y + 30);
+  doc.text('Travail pratique', rightX, y + 62);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...GREY);
   doc.text(
-    `${correctCount} justes · ${formatScore(overall.theoretical)} / ${overall.theoreticalMax}`,
+    `${correctCount} justes · ${formatScore(course.examRaw ?? 0)} / ${course.examMax}`,
     rightX,
     y + 43,
   );
   doc.text(
-    `${overall.scoredCount} note(s) · ${
-      overall.practicalMax > 0 ? `${formatMark(overall.practicalObtained)} / ${formatMark(overall.practicalMax)}` : 'aucune'
-    }`,
+    course.tp == null ? 'non noté' : `${formatMark(course.tp)} / ${course.tpMax}`,
     rightX,
     y + 75,
   );
@@ -354,8 +352,8 @@ function partBanner(doc, numeral, title, note, y) {
   return y + h + 14;
 }
 
-/** Relevé individuel détaillé (PDF) : identité, note générale, théorie, pratique. */
-export async function exportStudentPDF({ attempt, student, extras }) {
+/** Relevé individuel détaillé (PDF) : identité, note du cours, théorie, pratique. */
+export async function exportStudentPDF({ attempt, student, extras, coursework }) {
   const { jsPDF, autoTable } = await loadPdfTools();
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const graded = gradeAnswers(attempt.answers);
@@ -363,12 +361,27 @@ export async function exportStudentPDF({ attempt, student, extras }) {
   const name = student?.name || 'Étudiant';
   const subtitle = `Relevé individuel — ${name}`;
   const wrong = Math.max(0, graded.answered - graded.correct);
-  const overall = gradeOverall({ attempt, practical: extras });
+  const course = gradeCourse({ attempt, coursework });
   const manualResults = (extras?.manualResults || []).map((item) => ({
     ...item,
     weight: parseMark(item.value)?.max ?? 1,
   }));
   const screenshots = extras?.screenshots || [];
+
+  /* Sous-total des questions pratiques chiffrées (« 2 / 2,5 »), pour le bandeau
+     de la partie II. Une valeur non chiffrée ne compte pas. */
+  const practicalTotals = manualResults.reduce(
+    (acc, item) => {
+      const mark = parseMark(item.value);
+      if (!mark) return acc;
+      return {
+        count: acc.count + 1,
+        obtained: acc.obtained + mark.value,
+        max: acc.max + mark.max,
+      };
+    },
+    { count: 0, obtained: 0, max: 0 },
+  );
 
   drawHeader(doc, EXAM.title, subtitle);
 
@@ -398,9 +411,9 @@ export async function exportStudentPDF({ attempt, student, extras }) {
     margin: { left: PAGE_MARGIN, right: PAGE_MARGIN },
   });
 
-  /* 2. Note générale sur 10 */
-  cursor = sectionHeading(doc, 'Note générale', doc.lastAutoTable.finalY + 18, subtitle);
-  cursor = drawOverallScore(doc, overall, cursor - 4, graded.correct) + 16;
+  /* 2. Note du cours sur 20 */
+  cursor = sectionHeading(doc, 'Note du cours', doc.lastAutoTable.finalY + 18, subtitle);
+  cursor = drawOverallScore(doc, course, cursor - 4, graded.correct) + 16;
 
   /* 3. Partie théorique */
   cursor = sectionHeading(doc, 'Partie théorique — questionnaire', cursor, subtitle);
@@ -510,8 +523,10 @@ export async function exportStudentPDF({ attempt, student, extras }) {
     doc,
     'II',
     'Travaux pratiques',
-    overall.practicalMax > 0
-      ? `${overall.scoredCount} question(s) · ${formatMark(overall.practicalObtained)}/${formatMark(overall.practicalMax)}`
+    practicalTotals.count > 0
+      ? `${practicalTotals.count} question(s) · ${formatMark(practicalTotals.obtained)}/${formatMark(
+          practicalTotals.max,
+        )}`
       : 'Aucune note saisie',
     cursor - 4,
   );
@@ -598,29 +613,34 @@ export async function exportStudentPDF({ attempt, student, extras }) {
     }
   });
 
-  /* Synthèse de la note générale, en fin de relevé. */
+  /* Synthèse de la note du cours, en fin de relevé. */
   cursor = ensureSpace(doc, cursor, 60, subtitle);
   cursor = sectionHeading(doc, 'Synthèse', cursor + 6, subtitle);
   autoTable(doc, {
     startY: cursor,
     body: [
-      ['Partie théorique', `${formatScore(overall.theoretical)} / ${overall.theoreticalMax}`],
       [
-        'Partie pratique',
-        overall.practicalMax > 0
-          ? `${formatMark(overall.practicalObtained)} / ${formatMark(overall.practicalMax)}`
-          : '—',
+        'Examen (questionnaire)',
+        course.examRaw == null ? '—' : `${formatScore(course.examRaw)} / ${course.examMax}`,
       ],
       [
-        'Note générale',
-        overall.scale10 == null ? '— / 10' : `${formatMark(overall.scale10)} / 10`,
+        'Examen ramené sur 10',
+        course.examOn10 == null ? '—' : `${formatMark(course.examOn10)} / 10`,
+      ],
+      [
+        'Travail pratique (TP)',
+        course.tp == null ? '—' : `${formatMark(course.tp)} / ${course.tpMax}`,
+      ],
+      [
+        'Total du cours',
+        course.total == null ? '— / 20' : `${formatMark(course.total)} / ${course.totalMax}`,
       ],
     ],
     theme: 'grid',
     styles: { fontSize: 9, cellPadding: 5, textColor: NAVY },
     columnStyles: { 0: { cellWidth: 240, fontStyle: 'bold' }, 1: { halign: 'left' } },
     didParseCell(data) {
-      if (data.section === 'body' && data.row.index === 2) {
+      if (data.section === 'body' && data.row.index === 3) {
         data.cell.styles.fontStyle = 'bold';
         data.cell.styles.fontSize = 11;
         data.cell.styles.textColor = [180, 83, 9];
@@ -636,7 +656,7 @@ export async function exportStudentPDF({ attempt, student, extras }) {
 }
 
 /** Classeur Excel : synthèse, détail par question, corrigé. */
-export async function exportResultsExcel({ attempts, students }) {
+export async function exportResultsExcel({ attempts, students, courseworkByUser = {} }) {
   const XLSX = await import('xlsx');
   const byUser = new Map(attempts.map((attempt) => [attempt.userId, attempt]));
 
@@ -644,6 +664,7 @@ export async function exportResultsExcel({ attempts, students }) {
     const attempt = byUser.get(student.id);
     const submitted = attempt && attempt.status === 'submitted';
     const graded = submitted ? gradeAnswers(attempt.answers) : null;
+    const course = gradeCourse({ attempt, coursework: courseworkByUser[student.id] ?? null });
     return {
       Étudiant: student.name,
       'E-mail': student.email,
@@ -654,10 +675,13 @@ export async function exportResultsExcel({ attempts, students }) {
       Publication: submitted && attempt.published ? formatDate(attempt.publishedAt) : 'Non publiée',
       'Temps (min)': submitted ? Number((attempt.timeUsedSec / 60).toFixed(1)) : '',
       'Bonnes réponses': submitted ? attempt.correct : '',
-      'Note / 5': submitted ? Number(formatScore(attempt.score).replace(',', '.')) : '',
+      'Note examen / 5': submitted ? Number(formatScore(attempt.score).replace(',', '.')) : '',
       'Partie I (C)': graded ? `${graded.byPart[0].correct}/8` : '',
       'Partie II (Algo)': graded ? `${graded.byPart[1].correct}/8` : '',
       'Partie III (Java)': graded ? `${graded.byPart[2].correct}/9` : '',
+      'Note TP / 10': course.tp == null ? '' : course.tp,
+      'Examen ramené / 10': course.examOn10 == null ? '' : course.examOn10,
+      'Total cours / 20': course.total == null ? '' : course.total,
     };
   });
 
@@ -696,8 +720,8 @@ export async function exportResultsExcel({ attempts, students }) {
   const sheetSynthese = XLSX.utils.json_to_sheet(synthese);
   sheetSynthese['!cols'] = [
     { wch: 20 }, { wch: 26 }, { wch: 24 }, { wch: 20 }, { wch: 26 },
-    { wch: 18 }, { wch: 20 }, { wch: 10 }, { wch: 12 }, { wch: 9 },
-    { wch: 13 }, { wch: 15 }, { wch: 15 },
+    { wch: 18 }, { wch: 20 }, { wch: 10 }, { wch: 12 }, { wch: 13 },
+    { wch: 13 }, { wch: 15 }, { wch: 15 }, { wch: 12 }, { wch: 18 }, { wch: 16 },
   ];
   XLSX.utils.book_append_sheet(workbook, sheetSynthese, 'Synthèse');
 
